@@ -8,7 +8,7 @@
     {
       "name": "mestre-impostos",
       "source": "./",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "description": "Método de carga de determinação de imposto (TCD, tipo MI) para SAP Business One Brasil, com geração de SQL, validação e documentação para o cliente."
     }
   ]
