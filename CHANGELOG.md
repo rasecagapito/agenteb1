@@ -10,6 +10,50 @@ Toda carga registra em que versão rodou (`projeto.mestre_versao`). Não trocar 
 
 ## [Não publicado]
 
+## [1.4.0] — 2026-12-04
+
+Reconcilia duas linhas de trabalho que usaram o número 1.3.0 com conteúdo diferente. Nenhuma tag `v1.3.0`
+foi publicada neste repositório; a numeração segue em 1.4.0 para não colidir com a outra linha.
+
+### Adicionado
+- Learnings: `gerador-b1-comandos.md`, `backup-antes-de-gravar.md`, `colunas-variaveis-tcdid.md`,
+  `offset-base-em-uso.md`, `tcd5-type-override-duvida.md`, `documento-validacao-cliente.md`.
+- Regra de lote = menor entre 500 e o que a colagem do gerador B1 aceita (250 tuplas; corte perto de 29.748 caracteres).
+- Um comando por colagem; formato de INSERT para o gerador B1; leitura de COUNT/MIN/MAX vazios.
+- Backup em schema próprio antes de gravar; offset de AbsId por camada e DispOrder deslocado; esperados pré e pós-INSERT;
+  soma de controle por parte; limpeza só por faixa; override por chave da linha; linha com dúvida não sobe.
+- `templates/sql/TCD5_LIMPAR_FAIXA.sql`: limpeza restrita à faixa `<FAIXA_INI>`..`<FAIXA_FIM>`, com SELECT de
+  conferência antes do DELETE e sem depender de `TcdId`.
+- Em `offset-base-em-uso.md`: `Tcd2Id` da TCD3 aponta o AbsId já deslocado; seleção da origem pela chave.
+- `SKILL.md` lista scripts, templates, procedimentos e learnings existentes.
+
+### Alterado
+- `TCD5_LIMPAR.sql` ganhou aviso: apaga a MI inteira, só para base zerada.
+- Regra 2 do `AGENTS.md`: INSERT no HANA Studio; se o analista gravar pelo gerador B1, valem as regras de
+  `gerador-b1-comandos.md`. Antes, `arquitetura.md`, `validacao.md` e `hana-lotes.md` diziam que o gerador B1 não
+  executa INSERT, contradizendo a regra de 250 tuplas.
+- `formatacao.md` aponta para `gerador-b1-comandos.md` em vez de repetir o formato do INSERT.
+- `README.md`: versão deixa de ser fixa; lote atualizado.
+- `produto.md`: "Analista de implantação" no lugar do nome de empresa; `destinatario` do consultor: `cliente|analista`.
+
+### Corrigido
+- `README.md` citava totais de uma carga real (dado de caso); removidos.
+- Acentuação ("Definição") em `AGENTS.md` e `carga.md`; `carga.md` passo 4 passa a exigir Definição → Atualizar.
+
+### Reconciliação com a linha de referência (também 1.3.0, conteúdo diferente)
+- Mantido o texto mais específico: lote 250 tuplas no gerador B1 e DispOrder = max+1 por prioridade, com a ressalva
+  da referência de que `DispOrder` ausente = AbsId só vale em base zerada.
+- `TCD5_LIMPAR_FAIXA.sql` da referência filtra por `TcdId`; aqui filtra só por AbsId (a coluna não existe em toda base).
+- Não trazido (é código): `offset.*` nos geradores, AbsId próprio da TCD3, testes novos e validação por faixa.
+
+### Em aberto (manutenção do método)
+- Geradores, consultas de validação por JOIN em `TcdId`, limpeza e rollback ainda assumem `TcdId` em TCD3/TCD5.
+  Corrigir para checar a coluna.
+- Offset de AbsId está descrito como regra; os geradores ainda não o aplicam (`offset.tcd2|tcd3|tcd5`,
+  sequência própria de AbsId na TCD3).
+- Q22, Q27 e Q29 contam a MI inteira; em base em uso o esperado é linha de base + novos. Variantes por faixa.
+- Montar as grades `TCD2_CARGA` e `TCD5_CARGA` a partir da planilha fiscal continua manual.
+
 ## [1.2.1] — 2026-08-28
 
 ### Corrigido

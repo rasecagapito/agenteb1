@@ -17,4 +17,6 @@ Não usar BPL2.TributType como tipo tributário da TCD2.
 
 Coincidência de CardCode entre bases (mesmo código, outro nome) → **não usar**. Amarrar por CNPJ + função (S/C), com o cliente.
 
+Todos os lookups acima são da base de destino. Mapear por nome e chave de negócio (CNPJ + função), nunca por código numérico herdado de outra base.
+
 Queries: `templates/sql/Q01` … `Q04`, `Q_OBNI.sql`. Extração desta base; não reaproveitar xlsx de outro `projeto.nome`.

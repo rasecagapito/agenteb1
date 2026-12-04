@@ -16,7 +16,7 @@ Traduzir bloqueio técnico para a planilha e pedir de-para ao cliente **deste** 
 ```json
 {
   "projeto": "string",
-  "destinatario": "cliente|seidor",
+  "destinatario": "cliente|analista",
   "bloqueio": "string",
   "exemplos": ["string"],
   "pedido": "string"

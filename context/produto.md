@@ -9,7 +9,7 @@ O pacote `mestre-impostos` não tem cliente embutido. Um cliente só entra via `
 
 ## Público
 - Fiscal: linguagem da planilha (prioridade, chaves, utilização, código).
-- Analista Seidor: HANA, TCD, 80401-9, de-para.
+- Analista de implantação: HANA, TCD, 80401-9, de-para.
 
 ## Fora
 - TCD4 / withholding.
