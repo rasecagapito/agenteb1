@@ -44,22 +44,22 @@ Detalhe: `providers/registry.md`. Slash commands Claude em `.claude/commands/`; 
 ## O que este pacote sabe (método)
 
 - Ordem TCD1 (tela) → TCD2 → TCD3 → TCD5. TCD4 = retenção, fora do MI.
-- INSERT no HANA Studio; SELECT no gerador B1; Definicao → Atualizar.
+- INSERT no HANA Studio (ou no gerador B1, com as regras de `memory/learnings/gerador-b1-comandos.md`); SELECT de conferência no gerador B1; Definição → Atualizar.
 - NULL no slot vazio e no `EfctTo` aberto.
 - Tipo tributário = `OBNI.ID` do IndexType **desta** empresa (descobrir).
 - Uso na TCD5 = `OUSG.ID` desta base.
 - 80401-9 = cadastro faltante; não inventar lookup.
-- Lotes de 500 INSERT; limpar AbsId antes de relançar.
+- Lote = menor entre 500 INSERT e o que a colagem aceita (gerador B1: 250 tuplas); relançar só por faixa de AbsId.
 - Teste: um período aberto por combinação. Produção: datas da planilha daquele projeto.
 
 ## O que este pacote não traz
 
 - Planilha fiscal, INSERT com AbsId, lista de filiais/PNs, OBNI de outro SAP.
-- Totais (699, 6522, etc.) — saem da geração **deste** projeto.
+- Totais de linhas — saem da geração **deste** projeto.
 
 ## Versão
 
-`VERSION` (hoje `1.0.0`) + `CHANGELOG.md`. Tags `vX.Y.Z` no GitHub.
+`VERSION` + `CHANGELOG.md`. Tags `vX.Y.Z` no GitHub.
 
 - **MAJOR** doutrina/estrutura muda · **MINOR** método/query/script novo · **PATCH** correção sem mudar método.
 - Uma carga roda numa **tag fixa**: `git checkout vX.Y.Z`, gravado em `projeto.mestre_versao`. Trocar de versão no meio da carga invalida validação já rodada.

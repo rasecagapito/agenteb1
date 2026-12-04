@@ -31,8 +31,20 @@ Nunca gravar `2099-12-31` em `EfctTo`.
 UsageCode = `OUSG.ID` desta extração. Texto da planilha não entra. Sem match → bloquear linha (aba BLOQUEADOS), não inventar ID.
 TaxCode/Exp/Pur devem existir em OSTC desta base. Utilização só de compra pode ter TaxCode (venda) vazio e PurTaxCode preenchido — não tratar como lote falho sem olhar Q30.
 
-HANA: todas as camadas saem fatiadas em `hana.batch_size` (500). Arquivo único grande → *SQL console content is too large* / 257.
-Unique constraint em AbsId → limpar TCD5 desta determinação antes de relançar.
+Lote: todas as camadas saem fatiadas em `hana.batch_size` (500) ou menos. No gerador de consultas do B1 a colagem corta perto de 29.748 caracteres: usar partes de até 250 tuplas. Arquivo único grande → *SQL console content is too large* / 257. Um comando por colagem; `DO BEGIN` não funciona. Ver `memory/learnings/gerador-b1-comandos.md`.
+Unique constraint em AbsId → limpar **só a faixa** (`<FAIXA_INI>`..`<FAIXA_FIM>`) antes de relançar; nunca apagar o MI inteiro.
+
+## Antes de gravar
+1. Backup em schema próprio `<BKP_PROJETO_AMBIENTE>` (OTCD, TCD1..TCD5, ATCD, ATCD1), conferido por COUNT e EXCEPT. Ver `backup-antes-de-gravar.md`.
+2. Colunas: conferir `TcdId` em TCD3/TCD5 via `SYS.TABLE_COLUMNS`. Ver `colunas-variaveis-tcdid.md`.
+3. Medir `MAX("AbsId")` de TCD2, TCD3 e TCD5 (independentes) e gravar `<OFFSET>` por camada. DispOrder da TCD2: deslocar por max+1 por prioridade. Ver `offset-base-em-uso.md`.
+4. Soma de controle por parte (contagem, soma de chaves e de UsageCode) para comparar após colar.
+
+## TCD5: Type, override, dúvida
+Ver `tcd5-type-override-duvida.md`. Override por chave da linha (nunca AbsId), com código validado em OSTC e aprovação do analista. Linha com dúvida não sobe: vai ao relatório como "não subiu".
+
+## Documento para o cliente
+Ver `documento-validacao-cliente.md`.
 
 ## Gate de tela
-INSERT HANA não substitui Atualizar. 80401-9 `[Tabela - valor]` = valor inexistente no combo. Corrigir mestre ou de-para; reimportar só a camada quebrada. Não apagar TCD1 nem OBNI já certos.
+Depois de cada camada: Definição → Atualizar. INSERT HANA não substitui Atualizar. Não gravar a camada seguinte antes de validar a anterior. 80401-9 `[Tabela - valor]` = valor inexistente no combo. Corrigir mestre ou de-para; reimportar só a camada quebrada. Não apagar TCD1 nem OBNI já certos.

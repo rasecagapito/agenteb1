@@ -16,21 +16,26 @@ Provider-neutro. Claude: `/carga`. Outras IAs: "faz a carga do projeto NOME".
 - OBNI (IndexType desta definição), OUSG, OSTC, e os lookups das chaves usadas (OBPL, OCRD, OCST, OITB, UFD1).
 - Exportar para o repo **deste** projeto. Não usar extração de outro cliente.
 
+## 2b. Antes de gravar
+- Backup `<BKP_PROJETO_AMBIENTE>` conferido; colunas TcdId checadas; `<OFFSET>` medido por camada; soma de controle por parte.
+- Ver `context/carga-tcd.md` ("Antes de gravar").
+
 ## 3. TCD2
 - `python scripts/gerar_tcd2.py --config config.yaml`
-- INSERT HANA. Definicao → Atualizar.
+- INSERT HANA. Definição → Atualizar.
 - Se 80401-9: parar, cadastro ou skip da **aquela** prioridade neste config. Reimportar TCD2 sem apagar TCD1/OBNI certos.
 - Validar Q22 com os totais gerados.
 
 ## 4. TCD3
 - Só depois da UI TCD2 gravar.
 - Teste ou produção conforme `tcd3.modo_teste` combinado com o cliente deste projeto.
-- INSERT. Atualizar. Q27.
+- INSERT. Definição → Atualizar. Q27.
 
 ## 5. TCD5
-- Gerar. Fatiar (`batch_size`). Se unique AbsId: limpar TCD5 desta determinação e relançar.
+- Gerar. Fatiar (`batch_size`, ou 250 tuplas no gerador B1). Se unique AbsId: limpar só a faixa e relançar. Linha com dúvida não sobe.
 - Q29 + Q30. Atualizar. Teste na tela (gravar uma regra nova, se o analista puder).
 
 ## 6. Fechar
+- Documento de validação para o cliente (`documento-validacao-cliente.md`).
 - Wrapup no repo do cliente.
 - Evoluir o mestre (`procedures/evoluir.md`).
