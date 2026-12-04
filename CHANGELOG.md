@@ -10,6 +10,18 @@ Toda carga registra em que versão rodou (`projeto.mestre_versao`). Não trocar 
 
 ## [Não publicado]
 
+## [1.5.0] — 2026-12-04
+
+### Adicionado
+- `scripts/exportar_canonico.py` gera JSON canônico N5 (mapa de combinações, vigências e utilizações) a partir das grades TCD2/TCD3/TCD5, sem AbsId, com erro explícito para data inválida, sobreposição e período invertido. Testes em `tests/test_exportar_canonico.py`.
+- Roteador de modelos Jev (`.claude/router/`, agentes `rapido`/`padrao`/`profundo`, `.claude/settings.json` com modelo `haiku`). A chave fica só na variável de ambiente `TYPESAFE_API_KEY`.
+
+### Não alterado
+- Geradores SQL, validações e `lib_tcd.py`.
+
+### Em aberto
+- Formato do JSON (lista ou mapa), origem dos KeyFld da TCD1 na grade e chave de UsageCode (ID + descrição). Podem mudar o contrato em 1.5.x.
+
 ## [1.4.0] — 2026-12-04
 
 Reconcilia duas linhas de trabalho que usaram o número 1.3.0 com conteúdo diferente. Nenhuma tag `v1.3.0`

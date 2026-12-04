@@ -7,3 +7,6 @@ __pycache__/
 .DS_Store
 __pycache__/
 .pytest_cache/
+
+# Roteador de modelos (log local)
+.claude/router/decisions.jsonl
