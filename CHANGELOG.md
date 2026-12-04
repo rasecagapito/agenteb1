@@ -10,6 +10,18 @@ Toda carga registra em que versão rodou (`projeto.mestre_versao`). Não trocar 
 
 ## [Não publicado]
 
+## [1.6.0] — 2026-12-04
+
+### Adicionado
+- Empacotamento de plugin (`.claude-plugin/plugin.json` e `marketplace.json`) e 8 skills finas em `skills/` que apontam para os arquivos do método via `${CLAUDE_PLUGIN_ROOT}`.
+- `tests/test_plugin_versoes.py`: igualdade entre `VERSION`, `plugin.json` e `marketplace.json`, e frontmatter das skills.
+
+### Não alterado
+- Método, geradores, validações, comandos em `.claude/commands/` e roteador.
+
+### Em aberto
+- Campos `author`, `license` e `repository` do plugin, e validação com `claude plugin validate` se o CLI estiver disponível.
+
 ## [1.5.0] — 2026-12-04
 
 ### Adicionado
