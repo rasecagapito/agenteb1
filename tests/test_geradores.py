@@ -303,12 +303,19 @@ class TestOffset(Base):
         cfg = self.cfg_off()
         d = self.tmp / "saida" / NOME / "TCD3"
         d.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame([{"AbsId_TCD2": 1001, "EfctFrom": "2026-01-01", "EfctTo": None},
+        pd.DataFrame([{"AbsId_TCD2": 1001, "EfctFrom": "2026-01-01", "EfctTo": "2026-06-30"},
+                      {"AbsId_TCD2": 1001, "EfctFrom": "2026-07-01", "EfctTo": None},
                       {"AbsId_TCD2": 1002, "EfctFrom": "2026-01-01", "EfctTo": None},
                       {"AbsId_TCD2": 1003, "EfctFrom": "2026-01-01", "EfctTo": None}]
                      ).to_excel(d / "TCD3_CARGA.xlsx", index=False)
         r = self.rodar("gerar_tcd3.py", cfg)
         self.assertEqual(r.returncode, 0, r.stderr)
+        ls = self.inserts("TCD3", "TCD3_INSERT")
+        ids = [int(re.search(r"VALUES \((\d+),", l).group(1)) for l in ls]
+        t2 = [int(re.search(r"VALUES \(\d+,\d+,(\d+),", l).group(1)) for l in ls]
+        self.assertEqual(len(ls), 4, "uma linha por vigência")
+        self.assertEqual(t2, [1001, 1001, 1002, 1003], "Tcd2Id de cada linha")
+        self.assertEqual(ids, list(range(2001, 2001 + len(ls))), "AbsId em offset+1..offset+N")
 
     def test_tcd5_faixa(self):
         cfg = self.cfg_off()
