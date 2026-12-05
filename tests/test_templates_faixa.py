@@ -55,6 +55,8 @@ class TestFaixa(unittest.TestCase):
                 blocos = selects(render(nome, 1, 9))
                 self.assertGreaterEqual(len(blocos), 3)
                 for b in blocos:
+                    if "TCD5_sem_TCD3" in b:
+                        continue  # órfão não tem cadeia até OTCD: o tipo não é filtrável (Q29 linha 4)
                     self.assertIn("\"TcdType\" = 'MI'", b)
 
     def test_tcd3_e_tcd5_nao_usam_tcdid(self):
@@ -73,6 +75,13 @@ class TestFaixa(unittest.TestCase):
         self.assertIn("LEFT JOIN TCD3", blocos[0])
         self.assertIn('T3."AbsId" IS NULL', blocos[0])
         self.assertNotIn("INNER JOIN", blocos[0])
+
+    def test_orfao_sem_joins_mortos(self):
+        """TCD2/TCD1/OTCD depois de um órfão são sempre NULL: JOIN sem efeito, não volta."""
+        blocos = [b for b in selects(render("Q29_TCD5_validar.sql", 1, 9)) if "TCD5_sem_TCD3" in b]
+        self.assertEqual(len(blocos), 1)
+        for tab in ("TCD2", "TCD1", "OTCD"):
+            self.assertNotIn(f"JOIN {tab} ", blocos[0])
 
 
 if __name__ == "__main__":
