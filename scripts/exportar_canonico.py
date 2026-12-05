@@ -5,7 +5,14 @@ Uso:
     python scripts/exportar_canonico.py <pasta_saida_do_projeto> <arquivo_saida.json> [--skip 21,22]
 
 `<pasta_saida_do_projeto>` contém TCD2/TCD2_CARGA.xlsx, TCD3/TCD3_CARGA.xlsx (opcional)
-e TCD5/TCD5_CARGA.xlsx. Nada de SAP, nada de config.yaml, nada de SQL.
+e TCD5/TCD5_CARGA.xlsx, mais dois extratos deste CompanyDB:
+- TCD1/TCD1_EXTRATO.xlsx (resultado de templates/sql/Q02_TCD1.sql): KeyFld por prioridade.
+- OUSG/OUSG_HANA.xlsx (prioridade) ou OUSG/OUSG_SQL.xlsx (fallback), colunas OUSG_ID e
+  Utilizacao (Q03_OUSG.sql): descrição de cada UsageCode. Nenhum dos dois -> erro.
+Nada de SAP, nada de config.yaml, nada de SQL.
+
+Saída: mapa com chaves nomeadas: TcdType, tcd1 (prioridade -> KeyFld_1..5),
+combinacoes (aninhado: vigencias -> utilizacoes) e usos (UsageCode -> descrição).
 
 O JSON não tem AbsId. Identidade: prioridade + valores de chave (combinação),
 EfctFrom (vigência), utilização (UsageCode e/ou nome). Os AbsId das grades
@@ -85,6 +92,61 @@ def _ler(pasta: Path, camada: str, obrigatorio: bool):
     return pd.read_excel(src, sheet_name=0), src
 
 
+def _ler_extrato(pasta: Path, rel: str):
+    src = pasta / rel
+    if not src.exists():
+        return None, src
+    return pd.read_excel(src, sheet_name=0), src
+
+
+def _carregar_tcd1(pasta: Path):
+    """Extrato Q02 -> ({prioridade: {...}}, {AbsId_TCD1: prioridade})."""
+    df, src = _ler_extrato(pasta, "TCD1/TCD1_EXTRATO.xlsx")
+    if df is None:
+        raise ErroExportacao(
+            f"{src} não existe. Rode templates/sql/Q02_TCD1.sql neste CompanyDB e salve o resultado "
+            "como TCD1/TCD1_EXTRATO.xlsx na pasta de saída do projeto."
+        )
+    _exigir_colunas(df, src, ["AbsId_TCD1", "Prioridade"] + [f"KeyFld_{i}" for i in range(1, 6)])
+    por_prio: dict[int, dict] = {}
+    por_abs: dict[int, int] = {}
+    for k, r in df.iterrows():
+        prio = _int(r["Prioridade"])
+        if prio is None:
+            raise ErroExportacao(f"{src.name} linha {k + 2}: Prioridade vazia ou inválida.")
+        if prio in por_prio:
+            raise ErroExportacao(f"{src.name} linha {k + 2}: prioridade {prio} repetida no extrato.")
+        por_prio[prio] = {f"KeyFld_{i}": _chave(r.get(f"KeyFld_{i}")) for i in range(1, 6)}
+        ab = _int(r["AbsId_TCD1"])
+        if ab is not None:
+            por_abs[ab] = prio
+    return por_prio, por_abs
+
+
+def _carregar_ousg(pasta: Path) -> dict[str, str]:
+    """HANA primeiro, SQL como fallback. Nenhum -> erro. Devolve {OUSG_ID: descrição}."""
+    df, src = _ler_extrato(pasta, "OUSG/OUSG_HANA.xlsx")
+    if df is None:
+        df, src = _ler_extrato(pasta, "OUSG/OUSG_SQL.xlsx")
+    if df is None:
+        raise ErroExportacao(
+            f"Extrato de utilização ausente: nem {pasta / 'OUSG' / 'OUSG_HANA.xlsx'} "
+            f"nem {pasta / 'OUSG' / 'OUSG_SQL.xlsx'}. Rode templates/sql/Q03_OUSG.sql neste "
+            "CompanyDB (HANA de preferência) e salve com as colunas OUSG_ID e Utilizacao."
+        )
+    _exigir_colunas(df, src, ["OUSG_ID", "Utilizacao"])
+    mapa: dict[str, str] = {}
+    for k, r in df.iterrows():
+        cod = _chave(r["OUSG_ID"])
+        desc = nval(r["Utilizacao"])
+        if cod is None:
+            continue
+        if desc is None:
+            raise ErroExportacao(f"{src.name} linha {k + 2}: OUSG_ID {cod} sem descrição.")
+        mapa[cod] = desc
+    return mapa
+
+
 def _exigir_colunas(df, src, cols):
     falta = [c for c in cols if c not in df.columns]
     if falta:
@@ -121,6 +183,8 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
     pasta = Path(pasta)
     skip = skip or set()
     erros: list[str] = []
+    tcd1_prio, tcd1_abs = _carregar_tcd1(pasta)
+    ousg = _carregar_ousg(pasta)
 
     # ---------------- TCD2: prioridades e combinações
     df2, src2 = _ler(pasta, "TCD2", True)
@@ -145,7 +209,8 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
             )
             continue
         vistas[ident] = ln
-        comb = {"Prioridade": prio, **dict(zip(CHAVES, vals)), "vigencias": [], "_ln": ln}
+        comb = {"Prioridade": prio, **dict(zip(CHAVES, vals)), "vigencias": [], "_ln": ln,
+                "_abs1": _int(r.get("AbsId_TCD1")) if "AbsId_TCD1" in g2.columns else None}
         combs.append(comb)
         por_id[i + 1] = comb
 
@@ -206,6 +271,18 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
             por_id[i + 1]["vigencias"].append(v)
             vig_por_id[i + 1] = v  # 1:1: AbsId_TCD3 = AbsId_TCD2
 
+    tcd1_usadas: dict[int, dict] = {}
+    for c in combs:
+        p, ab = c["Prioridade"], c["_abs1"]
+        if p not in tcd1_prio:
+            erros.append(f"Prioridade {p} (linha {c['_ln']} da TCD2) não existe em TCD1_EXTRATO.xlsx.")
+        elif ab is not None and ab not in tcd1_abs:
+            erros.append(f"AbsId_TCD1 {ab} (linha {c['_ln']} da TCD2) não existe em TCD1_EXTRATO.xlsx.")
+        elif ab is not None and tcd1_abs[ab] != p:
+            erros.append(f"Linha {c['_ln']} da TCD2: AbsId_TCD1 {ab} é a prioridade {tcd1_abs[ab]} "
+                         f"no extrato, mas a linha diz prioridade {p}.")
+        else:
+            tcd1_usadas[p] = tcd1_prio[p]
     for c in combs:
         rot = f"Prioridade {c['Prioridade']} {[c[k] for k in CHAVES]}"
         if not c["vigencias"]:
@@ -214,6 +291,7 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
                                 for v in c["vigencias"]], erros)
 
     # ---------------- TCD5: utilizações
+    usos: dict[str, str] = {}
     df5, src5 = _ler(pasta, "TCD5", True)
     _exigir_colunas(df5, src5, ["AbsId_TCD3"])
     if "UsageCode" not in df5.columns and "Usage_texto" not in df5.columns:
@@ -237,6 +315,12 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
                    for u in v["utilizacoes"]):
                 erros.append(f"{src5.name} linha {ln}: utilização '{ident}' repetida na mesma vigência.")
                 continue
+            if code is not None:
+                if code not in ousg:
+                    erros.append(f"{src5.name} linha {ln}: UsageCode '{code}' não existe no extrato OUSG.")
+                    continue
+                nome = ousg[code]
+                usos[code] = nome
             v["utilizacoes"].append({
                 "utilizacao": nome, "UsageCode": code,
                 "TaxCode": nval(r.get("TaxCode")), "ExpTaxCode": nval(r.get("ExpTaxCode")),
@@ -247,7 +331,6 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
         raise ErroExportacao(f"{len(erros)} problema(s) nas grades:\n- " + "\n- ".join(erros))
 
     # ---------------- monta saída sem campos internos
-    prios = sorted({c["Prioridade"] for c in combs})
     out_combs = []
     for c in combs:
         vigs = sorted(c["vigencias"], key=lambda v: v["_from"])
@@ -259,8 +342,9 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
         })
     return {
         "TcdType": "MI",
-        "prioridades": [{"Priority": p} for p in prios],
+        "tcd1": {str(p): tcd1_usadas[p] for p in sorted(tcd1_usadas)},
         "combinacoes": out_combs,
+        "usos": dict(sorted(usos.items())),
     }
 
 
@@ -286,7 +370,7 @@ def main(argv=None) -> int:
         return 1
     Path(a.saida).write_text(json.dumps(dados, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     n_v = sum(len(c["vigencias"]) for c in dados["combinacoes"])
-    print(f"OK {len(dados['prioridades'])} prioridade(s), {len(dados['combinacoes'])} combinação(ões), "
+    print(f"OK {len(dados['tcd1'])} prioridade(s), {len(dados['combinacoes'])} combinação(ões), "
           f"{n_v} vigência(s) -> {a.saida}")
     return 0
 

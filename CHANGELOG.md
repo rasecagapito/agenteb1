@@ -10,6 +10,16 @@ Toda carga registra em que versão rodou (`projeto.mestre_versao`). Não trocar 
 
 ## [Não publicado]
 
+## [1.7.0] — 2026-12-04
+
+### Alterado
+- Contrato do exportador canônico (`scripts/exportar_canonico.py`): a saída é um mapa com chaves nomeadas (`TcdType`, `tcd1`, `combinacoes`, `usos`), não mais a lista de prioridades.
+- KeyFld por prioridade vem do extrato Q02 (`TCD1/TCD1_EXTRATO.xlsx`), ligado por `AbsId_TCD1` quando existe e por prioridade; divergência ou ausência é erro.
+- UsageCode carrega descrição: extrato OUSG em HANA (`OUSG/OUSG_HANA.xlsx`) primeiro, SQL (`OUSG/OUSG_SQL.xlsx`) como fallback; nenhum dos dois é erro. Descrição nunca é inventada.
+
+### Adicionado
+- `LICENSE` (MIT) e `"license": "MIT"` no `plugin.json`.
+
 ## [1.6.0] — 2026-12-04
 
 ### Adicionado

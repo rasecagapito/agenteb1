@@ -29,8 +29,24 @@ def comb(prio=1, disp=1, k1="A", **extra):
 
 
 class Base(unittest.TestCase):
-    def pasta(self, tcd2, tcd5, tcd3=None) -> Path:
+    def pasta(self, tcd2, tcd5, tcd3=None, tcd1="auto", ousg="hana") -> Path:
+        """tcd1: 'auto' gera extrato Q02 p/ as prioridades 1..3 (AbsId 901..903), None = ausente.
+        ousg: 'hana', 'sql', 'ambos' ou None. Dados sintéticos."""
         p = Path(tempfile.mkdtemp(prefix="exp_"))
+        if tcd1 == "auto":
+            tcd1 = [{"AbsId_TCD1": 900 + n, "Prioridade": n, "KeyFld_1": 25 + n, "KeyFld_2": 6,
+                     "KeyFld_3": None, "KeyFld_4": None, "KeyFld_5": None, "Descr": f"P{n}"}
+                    for n in (1, 2, 3)]
+        if tcd1 is not None:
+            (p / "TCD1").mkdir()
+            pd.DataFrame(tcd1).to_excel(p / "TCD1" / "TCD1_EXTRATO.xlsx", index=False)
+        nomes = {"hana": ["OUSG_HANA"], "sql": ["OUSG_SQL"], "ambos": ["OUSG_HANA", "OUSG_SQL"], None: []}[ousg]
+        for nome in nomes:
+            (p / "OUSG").mkdir(exist_ok=True)
+            desc = "Venda HANA" if nome == "OUSG_HANA" else "Venda SQL"
+            pd.DataFrame([{"OUSG_ID": 10, "Utilizacao": desc},
+                          {"OUSG_ID": 11, "Utilizacao": "Compra"}]).to_excel(
+                p / "OUSG" / f"{nome}.xlsx", index=False)
         for camada, linhas in (("TCD2", tcd2), ("TCD3", tcd3), ("TCD5", tcd5)):
             if linhas is None:
                 continue
@@ -51,7 +67,10 @@ class TestExportar(Base):
         p = self.pasta([comb(EfctFrom="2026-01-01", EfctTo="2026-12-31")], [self.uso()])
         d = exportar(p)
         self.assertEqual(d["TcdType"], "MI")
-        self.assertEqual(d["prioridades"], [{"Priority": 1}])
+        self.assertEqual(list(d), ["TcdType", "tcd1", "combinacoes", "usos"])
+        self.assertEqual(d["tcd1"], {"1": {"KeyFld_1": "26", "KeyFld_2": "6", "KeyFld_3": None,
+                                           "KeyFld_4": None, "KeyFld_5": None}})
+        self.assertEqual(d["usos"], {"10": "Venda HANA"})
         self.assertEqual(len(d["combinacoes"]), 1)
         c = d["combinacoes"][0]
         self.assertEqual(c["KeyFld_1_V"], "A")
@@ -59,6 +78,7 @@ class TestExportar(Base):
         self.assertEqual(c["vigencias"][0]["EfctTo"], "2026-12-31")
         u = c["vigencias"][0]["utilizacoes"][0]
         self.assertEqual((u["UsageCode"], u["TaxCode"]), ("10", "T1"))
+        self.assertEqual(u["utilizacao"], "Venda HANA")
 
     def test_n_para_1_duas_vigencias(self):
         p = self.pasta(
@@ -147,6 +167,50 @@ class TestExportar(Base):
                         comb(2, 1, "B", EfctFrom="2026-01-01")], [self.uso(1)])
         d = exportar(p, skip={2})
         self.assertEqual([c["Prioridade"] for c in d["combinacoes"]], [1])
+
+    def test_ousg_hana_tem_prioridade_sobre_sql(self):
+        p = self.pasta([comb(EfctFrom="2026-01-01")], [self.uso()], ousg="ambos")
+        self.assertEqual(exportar(p)["usos"]["10"], "Venda HANA")
+
+    def test_ousg_fallback_sql(self):
+        p = self.pasta([comb(EfctFrom="2026-01-01")], [self.uso()], ousg="sql")
+        self.assertEqual(exportar(p)["usos"]["10"], "Venda SQL")
+
+    def test_ousg_ausente_gera_erro(self):
+        p = self.pasta([comb(EfctFrom="2026-01-01")], [self.uso()], ousg=None)
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("OUSG_HANA", str(cm.exception))
+
+    def test_usagecode_fora_do_extrato_gera_erro(self):
+        p = self.pasta([comb(EfctFrom="2026-01-01")], [self.uso(code=99)])
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("'99'", str(cm.exception))
+
+    def test_tcd1_ausente_gera_erro(self):
+        p = self.pasta([comb(EfctFrom="2026-01-01")], [self.uso()], tcd1=None)
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("TCD1_EXTRATO", str(cm.exception))
+
+    def test_prioridade_fora_do_extrato_gera_erro(self):
+        p = self.pasta([comb(7, EfctFrom="2026-01-01")], [self.uso()])
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("Prioridade 7", str(cm.exception))
+
+    def test_absid_tcd1_divergente_gera_erro(self):
+        p = self.pasta([comb(1, EfctFrom="2026-01-01", AbsId_TCD1=902)], [self.uso()])
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("prioridade 2", str(cm.exception))
+
+    def test_sem_absid_tcd1_liga_pela_prioridade(self):
+        r = comb(1, EfctFrom="2026-01-01")
+        del r["AbsId_TCD1"]
+        d = exportar(self.pasta([r], [self.uso()]))
+        self.assertEqual(d["tcd1"]["1"]["KeyFld_1"], "26")
 
     def test_combinacao_repetida_gera_erro(self):
         p = self.pasta([comb(EfctFrom="2026-01-01"), comb(1, 2, EfctFrom="2027-01-01")], [self.uso()])
