@@ -29,9 +29,10 @@ def comb(prio=1, disp=1, k1="A", **extra):
 
 
 class Base(unittest.TestCase):
-    def pasta(self, tcd2, tcd5, tcd3=None, tcd1="auto", ousg="hana") -> Path:
+    def pasta(self, tcd2, tcd5, tcd3=None, tcd1="auto", ousg="hana", off2=0, off3=0, skip=()) -> Path:
         """tcd1: 'auto' gera extrato Q02 p/ as prioridades 1..3 (AbsId 901..903), None = ausente.
-        ousg: 'hana', 'sql', 'ambos' ou None. Dados sintéticos."""
+        ousg: 'hana', 'sql', 'ambos' ou None. off2/off3: offset dos AbsId das grades, como o gerador.
+        skip: prioridades que o gerador pulou (a TCD2_GRADE sai sem elas). Dados sintéticos."""
         p = Path(tempfile.mkdtemp(prefix="exp_"))
         if tcd1 == "auto":
             tcd1 = [{"AbsId_TCD1": 900 + n, "Prioridade": n, "KeyFld_1": 25 + n, "KeyFld_2": 6,
@@ -52,7 +53,31 @@ class Base(unittest.TestCase):
                 continue
             (p / camada).mkdir()
             pd.DataFrame(linhas).to_excel(p / camada / f"{camada}_CARGA.xlsx", index=False)
+        self._grades(p, tcd2, tcd3, off2, off3, skip)
         return p
+
+    @staticmethod
+    def _grades(p, tcd2, tcd3, off2, off3, skip):
+        """Grades como os geradores gravam: pós-skip, ordenadas, AbsId = offset + posição."""
+        g2 = pd.DataFrame(tcd2)
+        if skip:
+            g2 = g2[~g2["Prioridade"].isin(list(skip))]
+        g2 = g2.sort_values(["Prioridade", "DispOrder"], kind="stable").reset_index(drop=True)
+        g2["AbsId"] = off2 + g2.index + 1
+        (p / "TCD2").mkdir(exist_ok=True)
+        g2.to_excel(p / "TCD2" / "TCD2_GRADE.xlsx", index=False)
+        if tcd3 is not None:
+            ordem = sorted(tcd3, key=lambda r: (r["AbsId_TCD2"], r["EfctFrom"]))
+            linhas = [{"AbsId_TCD2": r["AbsId_TCD2"], "EfctFrom": r["EfctFrom"], "EfctTo": r.get("EfctTo")}
+                      for r in ordem]
+        else:
+            linhas = [{"AbsId_TCD2": r["AbsId"], "EfctFrom": r["EfctFrom"], "EfctTo": r.get("EfctTo")}
+                      for r in g2.to_dict("records")
+                      if "EfctFrom" in g2.columns and not pd.isna(r["EfctFrom"])]
+        grade3 = pd.DataFrame([{"AbsId": off3 + n, **l} for n, l in enumerate(linhas, 1)],
+                              columns=["AbsId", "AbsId_TCD2", "EfctFrom", "EfctTo"])
+        (p / "TCD3").mkdir(exist_ok=True)
+        grade3.to_excel(p / "TCD3" / "TCD3_GRADE.xlsx", index=False)
 
     @staticmethod
     def uso(t3=1, code=10, **extra):
@@ -164,7 +189,7 @@ class TestExportar(Base):
 
     def test_skip_prioridade(self):
         p = self.pasta([comb(1, 1, "A", EfctFrom="2026-01-01"),
-                        comb(2, 1, "B", EfctFrom="2026-01-01")], [self.uso(1)])
+                        comb(2, 1, "B", EfctFrom="2026-01-01")], [self.uso(1)], skip=(2,))
         d = exportar(p, skip={2})
         self.assertEqual([c["Prioridade"] for c in d["combinacoes"]], [1])
 
@@ -230,6 +255,52 @@ class TestExportar(Base):
         self.assertEqual(r.returncode, 1)
         self.assertIn("ERRO", r.stderr)
         self.assertFalse((ruim / "x.json").exists())
+
+
+class TestLigacaoPorGrade(Base):
+    """A ligação entre camadas passa pela grade exportada (AbsId com offset), nunca pela posição."""
+
+    V3 = [
+        {"AbsId_TCD2": 1, "EfctFrom": "2026-01-01", "EfctTo": "2026-03-31"},
+        {"AbsId_TCD2": 1, "EfctFrom": "2026-04-01", "EfctTo": "2026-06-30"},
+        {"AbsId_TCD2": 1, "EfctFrom": "2026-07-01", "EfctTo": None},
+    ]
+
+    def test_offset_tcd3_tcd5_com_absid_sem_deslocamento_gera_erro(self):
+        """TCD3 reais são 3..5 (offset 2). TCD5 citando 1 e 2 não liga nada: erro, não JSON."""
+        p = self.pasta([comb()], [self.uso(1), self.uso(2)], tcd3=self.V3, off3=2)
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("não corresponde", str(cm.exception))
+
+    def test_offset_tcd3_cobertura_parcial_gera_erro(self):
+        """TCD5 cobre só as vigências 3 e 4 de 3..5: a terceira fica sem utilização -> erro."""
+        p = self.pasta([comb()], [self.uso(3), self.uso(4, TaxCode="T2")], tcd3=self.V3, off3=2)
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("sem nenhuma linha na TCD5", str(cm.exception))
+
+    def test_mesmo_json_com_offset_0_e_2(self):
+        def p_com(off2, off3):
+            t_a, t_b = 1 + off2, 2 + off2
+            tcd3 = [{"AbsId_TCD2": t_a, "EfctFrom": "2026-01-01", "EfctTo": "2026-06-30"},
+                    {"AbsId_TCD2": t_a, "EfctFrom": "2026-07-01", "EfctTo": None},
+                    {"AbsId_TCD2": t_b, "EfctFrom": "2026-01-01", "EfctTo": None}]
+            tcd5 = [self.uso(1 + off3, 10), self.uso(2 + off3, 10, TaxCode="T2"),
+                    self.uso(3 + off3, 11, TaxCode="T3")]
+            return self.pasta([comb(1, 1, "A"), comb(2, 1, "B")], tcd5, tcd3=tcd3, off2=off2, off3=off3)
+
+        d0 = exportar(p_com(0, 0))
+        d2 = exportar(p_com(2, 2))
+        self.assertEqual(d0, d2)
+        self.assertEqual([len(c["vigencias"]) for c in d0["combinacoes"]], [2, 1])
+
+    def test_sem_tcd3_grade_gera_erro_com_nome(self):
+        p = self.pasta([comb(EfctFrom="2026-01-01")], [self.uso()])
+        (p / "TCD3" / "TCD3_GRADE.xlsx").unlink()
+        with self.assertRaises(ErroExportacao) as cm:
+            exportar(p)
+        self.assertIn("TCD3_GRADE.xlsx", str(cm.exception))
 
 
 if __name__ == "__main__":

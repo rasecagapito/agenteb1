@@ -4,8 +4,12 @@
 Uso:
     python scripts/exportar_canonico.py <pasta_saida_do_projeto> <arquivo_saida.json> [--skip 21,22]
 
-`<pasta_saida_do_projeto>` contém TCD2/TCD2_CARGA.xlsx, TCD3/TCD3_CARGA.xlsx (opcional)
-e TCD5/TCD5_CARGA.xlsx, mais dois extratos deste CompanyDB:
+`<pasta_saida_do_projeto>` contém, por camada, a planilha de carga e a grade que o gerador
+exportou (é a grade que liga as camadas):
+- TCD2/TCD2_CARGA.xlsx e TCD2/TCD2_GRADE.xlsx (obrigatórias);
+- TCD3/TCD3_CARGA.xlsx (opcional, N vigências) e TCD3/TCD3_GRADE.xlsx (obrigatória);
+- TCD5/TCD5_CARGA.xlsx (obrigatória);
+mais dois extratos deste CompanyDB:
 - TCD1/TCD1_EXTRATO.xlsx (resultado de templates/sql/Q02_TCD1.sql): KeyFld por prioridade.
 - OUSG/OUSG_HANA.xlsx (prioridade) ou OUSG/OUSG_SQL.xlsx (fallback), colunas OUSG_ID e
   Utilizacao (Q03_OUSG.sql): descrição de cada UsageCode. Nenhum dos dois -> erro.
@@ -15,11 +19,13 @@ Saída: mapa com chaves nomeadas: TcdType, tcd1 (prioridade -> KeyFld_1..5),
 combinacoes (aninhado: vigencias -> utilizacoes) e usos (UsageCode -> descrição).
 
 O JSON não tem AbsId. Identidade: prioridade + valores de chave (combinação),
-EfctFrom (vigência), utilização (UsageCode e/ou nome). Os AbsId das grades
-(AbsId_TCD2 na TCD3, AbsId_TCD3 na TCD5) só servem aqui dentro para ligar as
-camadas; são recalculados com a mesma regra dos geradores e descartados.
+EfctFrom (vigência), utilização (UsageCode e/ou nome). A ligação entre camadas usa as
+grades exportadas: o AbsId de TCD2_GRADE liga a combinação, o de TCD3_GRADE liga a
+vigência, e o AbsId_TCD3 da TCD5 é procurado nessa grade. Nunca se supõe AbsId igual
+entre camadas nem numeração a partir de 1 (offset.tcd2 / offset.tcd3). Os AbsId somem na saída.
 
-Erra (com linha e motivo) em vez de gerar período aberto por engano.
+Erra (com linha e motivo) em vez de gerar período aberto por engano, vigência sem
+utilização na TCD5 ou ligação que não fecha.
 """
 from __future__ import annotations
 
@@ -90,6 +96,19 @@ def _ler(pasta: Path, camada: str, obrigatorio: bool):
             raise ErroExportacao(f"{src} não existe.")
         return None, src
     return pd.read_excel(src, sheet_name=0), src
+
+
+def _ler_grade(pasta: Path, camada: str):
+    """Grade exportada pelo gerador (TCD2_GRADE / TCD3_GRADE): o AbsId que a camada seguinte cita."""
+    src = pasta / camada / f"{camada}_GRADE.xlsx"
+    if not src.exists():
+        raise ErroExportacao(
+            f"{src} não existe. Rode scripts/gerar_{camada.lower()}.py desta carga: a grade "
+            "numerada é o que liga as camadas."
+        )
+    df = pd.read_excel(src, sheet_name=0)
+    _exigir_colunas(df, src, ["AbsId"])
+    return df, src
 
 
 def _ler_extrato(pasta: Path, rel: str):
@@ -192,9 +211,9 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
     g2 = _ordem_grade(df2, skip)
 
     combs: list[dict] = []
-    por_id: dict[int, dict] = {}  # numeração interna = a dos geradores (linha pós-skip)
+    por_chave: dict[tuple, dict] = {}  # (prioridade, chaves) -> combinação
     vistas: dict[tuple, int] = {}
-    for i, r in g2.iterrows():
+    for _, r in g2.iterrows():
         ln = int(r["_ln"])
         prio = _int(r["Prioridade"])
         if prio is None:
@@ -210,13 +229,36 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
             continue
         vistas[ident] = ln
         comb = {"Prioridade": prio, **dict(zip(CHAVES, vals)), "vigencias": [], "_ln": ln,
-                "_abs1": _int(r.get("AbsId_TCD1")) if "AbsId_TCD1" in g2.columns else None}
+                "_abs1": _int(r.get("AbsId_TCD1")) if "AbsId_TCD1" in g2.columns else None,
+                "_abs2": None, "_row": r}
         combs.append(comb)
-        por_id[i + 1] = comb
+        por_chave[ident] = comb
 
-    # ---------------- TCD3: vigências
+    # AbsId da TCD2 vem da grade exportada (TCD2_GRADE), nunca da posição na planilha.
+    gr2, src_g2 = _ler_grade(pasta, "TCD2")
+    _exigir_colunas(gr2, src_g2, ["Prioridade"] + CHAVES)
+    por_abs2: dict[int, dict] = {}  # AbsId da TCD2 desta carga -> combinação
+    for k, r in gr2.iterrows():
+        ln = k + 2
+        ab = _int(r.get("AbsId"))
+        prio = _int(r["Prioridade"])
+        comb = por_chave.get((prio, tuple(_chave(r.get(c)) for c in CHAVES)))
+        if ab is None or comb is None or comb["_abs2"] is not None or ab in por_abs2:
+            erros.append(
+                f"{src_g2.name} linha {ln} (AbsId {r.get('AbsId')}): não corresponde a uma combinação "
+                f"única de {src2.name} desta carga. Regerar TCD2_GRADE a partir da TCD2_CARGA."
+            )
+            continue
+        comb["_abs2"] = ab
+        por_abs2[ab] = comb
+    for c in combs:
+        if c["_abs2"] is None:
+            erros.append(f"Prioridade {c['Prioridade']} (linha {c['_ln']} da TCD2) sem AbsId em "
+                         f"{src_g2.name}. Regerar a grade.")
+
+    # ---------------- TCD3: vigências, ligadas à TCD2 pela grade
     df3, src3 = _ler(pasta, "TCD3", False)
-    vig_por_id: dict[int, dict] = {}  # AbsId_TCD3 interno -> vigência (para ligar a TCD5)
+    vig_por_chave: dict[tuple, dict] = {}  # (AbsId_TCD2, EfctFrom) -> vigência
 
     def nova_vig(ln, de, ate):
         return {"EfctFrom": de.isoformat(), "EfctTo": ate.isoformat() if ate else None,
@@ -224,13 +266,13 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
 
     if df3 is not None:
         _exigir_colunas(df3, src3, ["AbsId_TCD2", "EfctFrom"])
-        lidas = []  # (tcd2, from, to, ln)
+        lidas = []  # (AbsId_TCD2, from, to, ln)
         for k, r in df3.iterrows():
             ln = k + 2
             t2 = _int(r.get("AbsId_TCD2"))
-            if t2 is None or t2 not in por_id:
+            if t2 is None or t2 not in por_abs2:
                 erros.append(f"{src3.name} linha {ln}: AbsId_TCD2 '{r.get('AbsId_TCD2')}' "
-                             "não corresponde a nenhuma linha da TCD2 (pós-skip).")
+                             f"não corresponde a nenhuma linha de {src_g2.name}.")
                 continue
             de, m1 = _data(r.get("EfctFrom"), aberto_ok=False)
             ate, m2 = _data(r.get("EfctTo"), aberto_ok=True) if "EfctTo" in df3.columns else (None, None)
@@ -242,22 +284,20 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
                 erros.append(f"{src3.name} linha {ln}: EfctTo {ate} anterior a EfctFrom {de}.")
                 continue
             lidas.append((t2, de, ate, ln))
-        # numeração interna da TCD3: ordem (tcd2, from), como o gerador
-        lidas.sort(key=lambda x: (x[0], x[1]))
-        for n, (t2, de, ate, ln) in enumerate(lidas, start=1):
+        for t2, de, ate, ln in sorted(lidas, key=lambda x: (x[0], x[1])):
             v = nova_vig(ln, de, ate)
-            por_id[t2]["vigencias"].append(v)
-            vig_por_id[n] = v
+            por_abs2[t2]["vigencias"].append(v)
+            vig_por_chave[(t2, de)] = v
     else:
         if "EfctFrom" not in g2.columns:
             raise ErroExportacao(
                 "Sem TCD3/TCD3_CARGA.xlsx e sem coluna EfctFrom na TCD2_CARGA.xlsx: "
                 "não há vigência para exportar (modo teste com test_from fica fora desta fase)."
             )
-        for i, r in g2.iterrows():
-            if (i + 1) not in por_id:
-                continue
-            ln = int(r["_ln"])
+        for c in combs:
+            if c["_abs2"] is None:
+                continue  # erro já registrado acima
+            r, ln = c["_row"], c["_ln"]
             de, m1 = _data(r.get("EfctFrom"), aberto_ok=False)
             ate, m2 = _data(r.get("EfctTo"), aberto_ok=True) if "EfctTo" in g2.columns else (None, None)
             if m1 or m2:
@@ -268,8 +308,31 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
                 erros.append(f"{src2.name} linha {ln}: EfctTo {ate} anterior a EfctFrom {de}.")
                 continue
             v = nova_vig(ln, de, ate)
-            por_id[i + 1]["vigencias"].append(v)
-            vig_por_id[i + 1] = v  # 1:1: AbsId_TCD3 = AbsId_TCD2
+            c["vigencias"].append(v)
+            vig_por_chave[(c["_abs2"], de)] = v
+
+    # TCD3_GRADE: AbsId da TCD3 desta carga -> vigência. Cada vigência precisa de uma linha.
+    gr3, src_g3 = _ler_grade(pasta, "TCD3")
+    _exigir_colunas(gr3, src_g3, ["AbsId_TCD2", "EfctFrom"])
+    vig_por_abs3: dict[int, dict] = {}  # AbsId da TCD3 desta carga -> vigência
+    for k, r in gr3.iterrows():
+        ln = k + 2
+        ab3 = _int(r.get("AbsId"))
+        t2 = _int(r.get("AbsId_TCD2"))
+        de, m = _data(r.get("EfctFrom"), aberto_ok=False)
+        v = vig_por_chave.get((t2, de)) if (t2 is not None and m is None) else None
+        if ab3 is None or v is None or ab3 in vig_por_abs3:
+            erros.append(f"{src_g3.name} linha {ln} (AbsId {r.get('AbsId')}): sem vigência correspondente "
+                         f"(AbsId_TCD2 {r.get('AbsId_TCD2')}, desde {r.get('EfctFrom')}) em {src3.name} "
+                         f"ou {src2.name}. Regerar TCD3_GRADE.")
+            continue
+        vig_por_abs3[ab3] = v
+    ligadas = {id(v) for v in vig_por_abs3.values()}
+    for c in combs:
+        for v in c["vigencias"]:
+            if id(v) not in ligadas:
+                erros.append(f"Prioridade {c['Prioridade']} (linha {c['_ln']} da TCD2): vigência desde "
+                             f"{v['_from']} sem linha em {src_g3.name}. Regerar a grade.")
 
     tcd1_usadas: dict[int, dict] = {}
     for c in combs:
@@ -290,7 +353,7 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
         _validar_periodos(rot, [{"from": v["_from"], "to": v["_to"], "ln": v["_ln"]}
                                 for v in c["vigencias"]], erros)
 
-    # ---------------- TCD5: utilizações
+    # ---------------- TCD5: utilizações, ligadas à TCD3 pela TCD3_GRADE
     usos: dict[str, str] = {}
     df5, src5 = _ler(pasta, "TCD5", True)
     _exigir_colunas(df5, src5, ["AbsId_TCD3"])
@@ -300,10 +363,10 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
         for k, r in df5.iterrows():
             ln = k + 2
             t3 = _int(r.get("AbsId_TCD3"))
-            v = vig_por_id.get(t3) if t3 is not None else None
+            v = vig_por_abs3.get(t3) if t3 is not None else None
             if v is None:
                 erros.append(f"{src5.name} linha {ln}: AbsId_TCD3 '{r.get('AbsId_TCD3')}' "
-                             "não corresponde a nenhuma vigência.")
+                             f"não corresponde a nenhuma vigência de {src_g3.name}.")
                 continue
             code = _chave(r.get("UsageCode")) if "UsageCode" in df5.columns else None
             nome = nval(r.get("Usage_texto")) if "Usage_texto" in df5.columns else None
@@ -326,6 +389,11 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
                 "TaxCode": nval(r.get("TaxCode")), "ExpTaxCode": nval(r.get("ExpTaxCode")),
                 "PurTaxCode": nval(r.get("PurTaxCode")),
             })
+    for c in combs:
+        for v in c["vigencias"]:
+            if not v["utilizacoes"]:
+                erros.append(f"Prioridade {c['Prioridade']} (linha {c['_ln']} da TCD2): vigência desde "
+                             f"{v['_from']} sem nenhuma linha na TCD5. Cada TCD3 precisa de utilização.")
 
     if erros:
         raise ErroExportacao(f"{len(erros)} problema(s) nas grades:\n- " + "\n- ".join(erros))

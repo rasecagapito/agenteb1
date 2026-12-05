@@ -81,6 +81,12 @@ tem precedência sobre os dois modos.
 python scripts/exportar_canonico.py <pasta_saida_do_projeto> <arquivo.json> [--skip 21,22]
 ```
 
+Entradas em `saida/{nome}/`: `TCD2/TCD2_CARGA.xlsx` + `TCD2/TCD2_GRADE.xlsx`;
+`TCD3/TCD3_CARGA.xlsx` (opcional) + `TCD3/TCD3_GRADE.xlsx` (obrigatória); `TCD5/TCD5_CARGA.xlsx`.
+As `*_GRADE.xlsx` saem dos geradores. A ligação entre camadas é pelo AbsId delas, com offset,
+nunca pela posição da linha nem pela igualdade de AbsId entre camadas. Toda vigência precisa
+de ao menos uma linha na TCD5; sem ela, o exportador para.
+
 Saída: mapa (objeto) com as chaves `TcdType`, `tcd1`, `combinacoes` e `usos`.
 
 - `tcd1`: prioridade → `KeyFld_1..5`. Vem do extrato `TCD1/TCD1_EXTRATO.xlsx`
