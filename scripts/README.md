@@ -75,6 +75,20 @@ ser adivinhados.
 Para várias vigências na mesma combinação, monte `TCD3_CARGA.xlsx` (acima) — ele
 tem precedência sobre os dois modos.
 
+## Exportador canônico (contrato D3)
+
+```
+python scripts/exportar_canonico.py <pasta_saida_do_projeto> <arquivo.json> [--skip 21,22]
+```
+
+Saída: mapa (objeto) com as chaves `TcdType`, `tcd1`, `combinacoes` e `usos`.
+
+- `tcd1`: prioridade → `KeyFld_1..5`. Vem do extrato `TCD1/TCD1_EXTRATO.xlsx`
+  (resultado de `Q02_TCD1.sql`), ligado à grade TCD2 por `AbsId_TCD1` ou pela prioridade.
+- `combinacoes`: aninhado (combinação → vigências → utilizações), sem AbsId.
+- `usos`: `UsageCode` → descrição, lida de `OUSG/OUSG_HANA.xlsx`; se faltar, usa
+  `OUSG/OUSG_SQL.xlsx` como fallback. Sem nenhum dos dois, o exportador para com erro.
+
 ## Testes
 
 Só stdlib + as dependências acima:
