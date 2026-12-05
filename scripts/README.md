@@ -30,7 +30,9 @@ Ficam em `saida/{nome}/`, junto do que é gerado.
 | `EfctTo` | não | vazio ou `2099-12-31` → `NULL` (aberto) |
 
 **Contrato de identidade**: depois de aplicar `skip_prioridades` e ordenar, a linha *i*
-(1-based) vira `TCD2.AbsId = i` e `TCD3.Tcd2Id = i`. Os dois geradores leem a grade
+(1-based) vira `TCD2.AbsId = offset.tcd2 + i`. O AbsId de cada camada é `offset+1..offset+N`
+(offset próprio por camada); a `TCD3.Tcd2Id` aponta para o AbsId deslocado da TCD2. Nunca supor
+igualdade entre AbsId de camadas diferentes. Os dois geradores leem a grade
 pela mesma função (`lib_tcd.ler_grade_tcd2`) justamente para não divergirem.
 
 ### `TCD3/TCD3_CARGA.xlsx` — opcional, para várias vigências na mesma regra
