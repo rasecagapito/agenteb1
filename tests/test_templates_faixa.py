@@ -12,6 +12,7 @@ TEMPLATES = {
     "Q27_TCD3_validar.sql": "T3",
     "Q29_TCD5_validar.sql": "T5",
 }
+MI_TEMPLATES = ("Q27_TCD3_validar.sql", "Q29_TCD5_validar.sql")
 
 
 def render(nome: str, ini: int, fim: int) -> str:
@@ -47,6 +48,26 @@ class TestFaixa(unittest.TestCase):
             s = (SQL / nome).read_text(encoding="utf-8")
             self.assertIn("<FAIXA_INI>", s)
             self.assertIn("<FAIXA_FIM>", s)
+
+    def test_select_de_q27_q29_filtra_mi(self):
+        for nome in MI_TEMPLATES:
+            with self.subTest(nome):
+                blocos = selects(render(nome, 1, 9))
+                self.assertGreaterEqual(len(blocos), 3)
+                for b in blocos:
+                    self.assertIn("\"TcdType\" = 'MI'", b)
+
+    def test_tcd3_e_tcd5_nao_usam_tcdid(self):
+        for nome in MI_TEMPLATES:
+            with self.subTest(nome):
+                self.assertNotRegex(render(nome, 1, 9), r'T[35]\."TcdId"')
+
+    def test_orfao_usa_left_join_e_nao_some(self):
+        blocos = [b for b in selects(render("Q29_TCD5_validar.sql", 1, 9)) if "TCD5_sem_TCD3" in b]
+        self.assertEqual(len(blocos), 1)
+        self.assertIn("LEFT JOIN TCD3", blocos[0])
+        self.assertIn('T3."AbsId" IS NULL', blocos[0])
+        self.assertNotIn("INNER JOIN", blocos[0])
 
 
 if __name__ == "__main__":
