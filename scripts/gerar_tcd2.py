@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib_tcd import (
     arg_config,
     batch_size,
+    calcular_disp_order,
     exportar_grade,
     ler_grade_tcd2,
     load_config,
@@ -39,11 +40,11 @@ def main():
     skip = sorted(int(x) for x in (cfg.get("skip_prioridades") or []))
     df = ler_grade_tcd2(cfg)
 
+    disp_ordens = calcular_disp_order(df, cfg)
     rows = []
-    for _, r in df.iterrows():
-        absid = int(r["AbsId"])
+    for (_, r), disp in zip(df.iterrows(), disp_ordens):
+        absid = int(r["AbsId"])  # offset.tcd2 + posição
         tcd1 = int(r["AbsId_TCD1"])
-        disp = int(r["DispOrder"]) if "DispOrder" in df.columns and not pd.isna(r["DispOrder"]) else absid
         v1, v2, v3, v4, v5 = (
             lit(r.get(c)) for c in ["KeyFld_1_V", "KeyFld_2_V", "KeyFld_3_V", "KeyFld_4_V", "KeyFld_5_V"]
         )

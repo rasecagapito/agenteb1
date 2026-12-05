@@ -172,7 +172,7 @@ def ler_grade_tcd2(cfg: dict) -> pd.DataFrame:
     """Grade TCD2 desta carga: filtrada por `skip_prioridades`, ordenada e numerada.
 
     Contrato de identidade — TCD2 e TCD3 dependem dele:
-        linha i (1-based, DEPOIS do skip)  =>  TCD2.AbsId = i  e  TCD3.Tcd2Id = i
+        linha i (1-based, DEPOIS do skip)  =>  TCD2.AbsId = offset.tcd2 + i  e  TCD3.Tcd2Id aponta para esse AbsId deslocado
 
     Todo gerador que precise da grade DEVE chamar esta função. Ler o xlsx direto
     reintroduz o desalinhamento entre camadas quando `skip_prioridades` não é vazio.
@@ -201,8 +201,83 @@ def ler_grade_tcd2(cfg: dict) -> pd.DataFrame:
     if ordem:
         df = df.sort_values(ordem, kind="stable")
     df = df.reset_index(drop=True)
-    df["AbsId"] = df.index + 1
+    df["AbsId"] = offset_camada(cfg, "tcd2") + df.index + 1
     return df
+
+
+def offset_camada(cfg: dict, camada: str) -> int:
+    """`<OFFSET>` da camada (MAX("AbsId") medido na base de destino). Nunca assume 0.
+
+    Config: `offset: {tcd2: N, tcd3: N, tcd5: N}`. Em base zerada o valor é 0, mas
+    tem de estar escrito: omitir não é o mesmo que medir. Ver offset-base-em-uso.md.
+    """
+    bruto = (cfg.get("offset") or {}).get(camada)
+    if bruto is None or str(bruto).strip() == "":
+        raise SystemExit(
+            f"offset.{camada} obrigatório no config: MAX(\"AbsId\") da {camada.upper()} medido na "
+            "base de destino (0 só se a tabela está vazia e isso foi conferido). Não assumir 0."
+        )
+    try:
+        n = int(bruto)
+    except (TypeError, ValueError):
+        raise SystemExit(f"offset.{camada} inválido: {bruto!r} (esperado inteiro).")
+    if n < 0:
+        raise SystemExit(f"offset.{camada} não pode ser negativo: {n}.")
+    return n
+
+
+def tem_tcdid(cfg: dict, camada: str) -> bool:
+    """A tabela (tcd3/tcd5) tem a coluna TcdId nesta base? Lê `colunas.<camada>` do config.
+
+    A lista vem de SYS.TABLE_COLUMNS (ver colunas-variaveis-tcdid.md). Sem a lista
+    o gerador para: assumir a coluna quebra com erro 260 nas bases que não a têm.
+    """
+    cols = (cfg.get("colunas") or {}).get(camada)
+    if not cols or not isinstance(cols, (list, tuple)):
+        raise SystemExit(
+            f"colunas.{camada} obrigatório no config: lista de colunas da {camada.upper()} desta base "
+            "(SELECT COLUMN_NAME FROM SYS.TABLE_COLUMNS ...). Não assumir TcdId."
+        )
+    return "TcdId" in {str(c).strip() for c in cols}
+
+
+def calcular_disp_order(df: pd.DataFrame, cfg: dict) -> list[int]:
+    """DispOrder da TCD2 (índice único: Tcd1Id, DispOrder).
+
+    - `disp_order_max: {<AbsId_TCD1>: MAX(DispOrder) da base}` presente: por TCD1,
+      começa em max+1 e mantém o espaçamento relativo da planilha (ou 1,2,3.. se a
+      coluna DispOrder não existe). TCD1 ausente do mapa = sem linhas na base (max 0).
+    - Mapa ausente: só vale com offset.tcd2 = 0 (base zerada). DispOrder da grade, ou o AbsId.
+      Com offset > 0 e sem o mapa, para: copiar DispOrder em base em uso colide.
+    """
+    tem_col = "DispOrder" in df.columns
+    mx = cfg.get("disp_order_max")
+    if mx is None:
+        if offset_camada(cfg, "tcd2") != 0:
+            raise SystemExit(
+                "disp_order_max obrigatório com offset.tcd2 > 0: MAX(DispOrder) por AbsId_TCD1 na base "
+                "(índice único Tcd1Id, DispOrder). Não copiar DispOrder em base em uso."
+            )
+        return [
+            int(r["DispOrder"]) if tem_col and not pd.isna(r["DispOrder"]) else int(r["AbsId"])
+            for _, r in df.iterrows()
+        ]
+    mx = {int(k): int(v) for k, v in dict(mx).items()}
+    out = [0] * len(df)
+    for t1, grupo in df.groupby("AbsId_TCD1", sort=False):
+        base = mx.get(int(t1), 0)
+        pos = [df.index.get_loc(i) for i in grupo.index]
+        if tem_col:
+            vals = pd.to_numeric(grupo["DispOrder"], errors="coerce")
+            if vals.isna().any():
+                raise SystemExit(f"DispOrder vazio ou inválido na TCD1 {int(t1)}: corrigir a grade.")
+            minimo = int(vals.min())
+            for p, v in zip(pos, vals):
+                out[p] = base + 1 + int(v) - minimo
+        else:
+            for k, p in enumerate(pos):
+                out[p] = base + 1 + k
+    return out
 
 def exportar_grade(df: pd.DataFrame, out_dir: Path, stem: str) -> Path:
     """Grava a grade já filtrada e numerada, para a camada seguinte referenciar AbsId.
