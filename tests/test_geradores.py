@@ -312,6 +312,8 @@ class TestOffset(Base):
 
     def test_tcd5_faixa(self):
         cfg = self.cfg_off()
+        g3 = self.rodar("gerar_tcd3.py", cfg)
+        self.assertEqual(g3.returncode, 0, g3.stderr)
         d = self.tmp / "saida" / NOME / "TCD5"
         d.mkdir(parents=True)
         pd.DataFrame([{"AbsId_TCD3": 2001, "UsageCode": 1, "TaxCode": "X"},
@@ -327,6 +329,26 @@ class TestOffset(Base):
         ids = [int(re.search(r"VALUES \((\d+),", l).group(1))
                for l in self.inserts("TCD5", "TCD5_INSERT")]
         self.assertEqual(ids, [3001, 3002])
+
+    def test_tcd5_absid_tcd3_sem_deslocamento_para(self):
+        """AbsId_TCD3 sem o offset (1 em vez de 2001) cai fora da faixa desta carga: para."""
+        cfg = self.cfg_off()
+        g3 = self.rodar("gerar_tcd3.py", cfg)
+        self.assertEqual(g3.returncode, 0, g3.stderr)
+        d = self.tmp / "saida" / NOME / "TCD5"
+        d.mkdir(parents=True)
+        pd.DataFrame([{"AbsId_TCD3": 1, "UsageCode": 1, "TaxCode": "X"}]
+                     ).to_excel(d / "TCD5_CARGA.xlsx", index=False)
+        o = self.tmp / "ousg.xlsx"
+        pd.DataFrame([{"OUSG_ID": 1, "Utilizacao": "A"}]).to_excel(o, index=False)
+        cfg2 = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        cfg2["ousg"] = {"extracao": str(o)}
+        cfg.write_text(yaml.safe_dump(cfg2), encoding="utf-8")
+        r = self.rodar("gerar_tcd5.py", cfg)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("AbsId_TCD3 1", r.stderr)
+        self.assertIn("2001", r.stderr)
+        self.assertFalse((d.parent / "TCD5" / "TCD5_INSERT.sql").exists())
 
     def test_disporder_sem_coluna_comeca_em_max_mais_1(self):
         linhas = [{k: v for k, v in l.items() if k != "DispOrder"} for l in self.LINHAS]
@@ -359,6 +381,8 @@ class TestColunaTcdId(Base):
 
     def _tcd5(self, colunas5):
         cfg = self.montar(grade(self.LINHAS), colunas={"tcd3": COLS3, "tcd5": colunas5})
+        g3 = self.rodar("gerar_tcd3.py", cfg)
+        self.assertEqual(g3.returncode, 0, g3.stderr)
         d = self.tmp / "saida" / NOME / "TCD5"
         d.mkdir(parents=True)
         pd.DataFrame([{"AbsId_TCD3": 1, "UsageCode": 1, "TaxCode": "X"}]
