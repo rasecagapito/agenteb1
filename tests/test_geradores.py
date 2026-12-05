@@ -18,6 +18,8 @@ import yaml
 RAIZ = Path(__file__).resolve().parent.parent
 SCRIPTS = RAIZ / "scripts"
 NOME = "CARGA_TESTE"
+COLS3 = ["AbsId", "TcdId", "Tcd2Id", "EfctFrom", "EfctTo", "TaxCode"]
+COLS5 = ["AbsId", "TcdId", "Tcd3Id", "UsageCode", "TaxCode", "ExpTaxCode", "PurTaxCode"]
 
 
 def grade(linhas):
@@ -37,6 +39,8 @@ class Base(unittest.TestCase):
             "skip_prioridades": [],
             "tcd3": {"modo_teste": True, "test_from": "2026-01-01"},
             "hana": {"batch_size": 500},
+            "offset": {"tcd2": 0, "tcd3": 0, "tcd5": 0},
+            "colunas": {"tcd3": COLS3, "tcd5": COLS5},
         }
         cfg.update(over)
         p = self.tmp / "config.yaml"
@@ -258,6 +262,94 @@ class TestGradeExportada(Base):
         g = pd.read_excel(self.tmp / "saida" / NOME / "TCD2" / "TCD2_GRADE.xlsx")
         self.assertEqual(list(g["AbsId"]), [1, 2])
         self.assertEqual(list(g["Prioridade"]), [1, 3])
+
+
+class TestOffset(Base):
+    """Base em uso: AbsId por camada começa em offset+1; DispOrder em max+1 por TCD1."""
+
+    LINHAS = [
+        {"Prioridade": 1, "AbsId_TCD1": 101, "DispOrder": 5, "KeyFld_1_V": "A"},
+        {"Prioridade": 1, "AbsId_TCD1": 101, "DispOrder": 7, "KeyFld_1_V": "B"},
+        {"Prioridade": 2, "AbsId_TCD1": 102, "DispOrder": 1, "KeyFld_1_V": "C"},
+    ]
+
+    def cfg_off(self, linhas=None, **over):
+        base = dict(offset={"tcd2": 1000, "tcd3": 2000, "tcd5": 3000},
+                    disp_order_max={101: 40, 102: 9})
+        base.update(over)
+        return self.montar(grade(linhas or self.LINHAS), **base)
+
+    def test_tcd2_faixa_e_disporder(self):
+        cfg = self.cfg_off()
+        r = self.rodar("gerar_tcd2.py", cfg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ls = self.inserts("TCD2", "TCD2_INSERT")
+        ids = [int(re.search(r"VALUES \((\d+),", l).group(1)) for l in ls]
+        disp = [int(re.search(r"VALUES \(\d+,\d+,(\d+),", l).group(1)) for l in ls]
+        self.assertEqual(ids, [1001, 1002, 1003], "faixa offset+1..offset+N")
+        self.assertEqual(disp, [41, 43, 10], "max+1, espaçamento relativo mantido")
+
+    def test_tcd3_aponta_tcd2_deslocado(self):
+        cfg = self.cfg_off()
+        r = self.rodar("gerar_tcd3.py", cfg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ls = self.inserts("TCD3", "TCD3_INSERT")
+        ids = [int(re.search(r"VALUES \((\d+),", l).group(1)) for l in ls]
+        t2 = [int(re.search(r"VALUES \(\d+,\d+,(\d+),", l).group(1)) for l in ls]
+        self.assertEqual(ids, [2001, 2002, 2003])
+        self.assertEqual(t2, [1001, 1002, 1003])
+
+    def test_tcd3_multiperiodo_usa_absid_tcd2_deslocado(self):
+        cfg = self.cfg_off()
+        d = self.tmp / "saida" / NOME / "TCD3"
+        d.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame([{"AbsId_TCD2": 1001, "EfctFrom": "2026-01-01", "EfctTo": None},
+                      {"AbsId_TCD2": 1002, "EfctFrom": "2026-01-01", "EfctTo": None},
+                      {"AbsId_TCD2": 1003, "EfctFrom": "2026-01-01", "EfctTo": None}]
+                     ).to_excel(d / "TCD3_CARGA.xlsx", index=False)
+        r = self.rodar("gerar_tcd3.py", cfg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_tcd5_faixa(self):
+        cfg = self.cfg_off()
+        d = self.tmp / "saida" / NOME / "TCD5"
+        d.mkdir(parents=True)
+        pd.DataFrame([{"AbsId_TCD3": 2001, "UsageCode": 1, "TaxCode": "X"},
+                      {"AbsId_TCD3": 2002, "UsageCode": 2, "TaxCode": "X"}]
+                     ).to_excel(d / "TCD5_CARGA.xlsx", index=False)
+        o = self.tmp / "ousg.xlsx"
+        pd.DataFrame([{"OUSG_ID": 1, "Utilizacao": "A"}]).to_excel(o, index=False)
+        cfg2 = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        cfg2["ousg"] = {"extracao": str(o)}
+        cfg.write_text(yaml.safe_dump(cfg2), encoding="utf-8")
+        r = self.rodar("gerar_tcd5.py", cfg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ids = [int(re.search(r"VALUES \((\d+),", l).group(1))
+               for l in self.inserts("TCD5", "TCD5_INSERT")]
+        self.assertEqual(ids, [3001, 3002])
+
+    def test_disporder_sem_coluna_comeca_em_max_mais_1(self):
+        linhas = [{k: v for k, v in l.items() if k != "DispOrder"} for l in self.LINHAS]
+        cfg = self.cfg_off(linhas)
+        self.rodar("gerar_tcd2.py", cfg)
+        disp = [int(re.search(r"VALUES \(\d+,\d+,(\d+),", l).group(1))
+                for l in self.inserts("TCD2", "TCD2_INSERT")]
+        self.assertEqual(disp, [41, 42, 10])
+
+    def test_sem_offset_para(self):
+        cfg = self.montar(grade(self.LINHAS))
+        c = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        del c["offset"]
+        cfg.write_text(yaml.safe_dump(c), encoding="utf-8")
+        r = self.rodar("gerar_tcd2.py", cfg)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("offset.tcd2", r.stderr)
+
+    def test_offset_sem_disp_order_max_para(self):
+        cfg = self.montar(grade(self.LINHAS), offset={"tcd2": 10, "tcd3": 0, "tcd5": 0})
+        r = self.rodar("gerar_tcd2.py", cfg)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("disp_order_max", r.stderr)
 
 
 if __name__ == "__main__":

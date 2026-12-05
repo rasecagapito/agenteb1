@@ -12,6 +12,7 @@ from lib_tcd import (
     load_config,
     map_uso,
     nval,
+    offset_camada,
     require_projeto,
     saida_camada,
     sql_num,
@@ -54,6 +55,7 @@ def main():
             f"{src5} não existe. Monte TCD5_CARGA deste projeto com "
             "AbsId_TCD3, UsageCode (ou Usage_texto), TaxCode, ExpTaxCode, PurTaxCode."
         )
+    off5 = offset_camada(cfg, "tcd5")
     otcd = (cfg.get("otcd") or {}).get("abs_id")
     if not otcd:
         raise SystemExit("otcd.abs_id obrigatório (Q01 neste CompanyDB).")
@@ -62,7 +64,7 @@ def main():
     df = pd.read_excel(src5, sheet_name=0)
     inserts, bloqueados = [], []
     batch = batch_size(cfg)
-    absid = 0
+    absid = off5
     for _, r in df.iterrows():
         tcd3 = int(r["AbsId_TCD3"])
         oid = r.get("UsageCode")
@@ -83,6 +85,7 @@ def main():
     out = saida_camada(cfg, "TCD5")
     header = [
         f"-- TCD5 projeto={nome}. UsageCode=OUSG.ID desta base.",
+        f"-- Faixa AbsId {off5 + 1}..{off5 + len(inserts)} (offset {off5}).",
         f"-- Gerados {len(inserts)}. Bloqueados {len(bloqueados)} (sem OUSG — nao inventar).",
         "",
     ]
