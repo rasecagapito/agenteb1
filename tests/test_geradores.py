@@ -444,6 +444,23 @@ class TestColunaTcdId(Base):
         self.assertIn("colunas.tcd3", r.stderr)
 
 
+class TestConfigExampleOffsetTcd2(Base):
+    """Copiar o config.example com offset.tcd2 > 0 sem preencher disp_order_max tem de parar."""
+
+    def test_exemplo_com_offset_tcd2_para_sem_disp_order_max(self):
+        ex = yaml.safe_load((RAIZ / "config.example.yaml").read_text(encoding="utf-8"))
+        ex["projeto"]["nome"] = NOME
+        ex["saida"] = "saida"
+        ex["offset"] = {"tcd2": 1, "tcd3": 0, "tcd5": 0}
+        cfg = self.montar(
+            grade([{"Prioridade": 1, "AbsId_TCD1": 101, "DispOrder": 1, "KeyFld_1_V": "A"}]), **ex
+        )
+        r = self.rodar("gerar_tcd2.py", cfg)
+        self.assertNotEqual(r.returncode, 0, "gerou TCD2 com disp_order_max nulo e offset > 0")
+        self.assertIn("disp_order_max obrigatório", r.stderr)
+        self.assertFalse((self.tmp / "saida" / NOME / "TCD2" / "TCD2_INSERT.sql").exists())
+
+
 class TestConfigExample(unittest.TestCase):
     """config.example.yaml traz as chaves de offset, DispOrder e colunas que os geradores exigem."""
 
@@ -453,7 +470,7 @@ class TestConfigExample(unittest.TestCase):
 
     def test_chaves_novas_existem(self):
         self.assertEqual(self.cfg["offset"], {"tcd2": 0, "tcd3": 0, "tcd5": 0})
-        self.assertIn("disp_order_max", self.cfg)
+        self.assertIsNone(self.cfg["disp_order_max"], "nulo liga a guarda; {} a desliga")
         self.assertEqual(self.cfg["colunas"], {"tcd3": [], "tcd5": []})
 
     def test_secoes_antigas_continuam_e_nao_duplicam(self):

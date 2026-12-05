@@ -50,10 +50,10 @@ offset:
   tcd3: 0
   tcd5: 0
 
-# Só com offset.tcd2 > 0: MAX(DispOrder) por AbsId_TCD1 da TCD2 desta base (chave = AbsId_TCD1).
-# {} = nenhuma TCD1 tem linhas na TCD2. ATENÇÃO: {} com offset.tcd2 > 0 desliga a guarda
-# de DispOrder do gerador; preencher com o MAX real antes de gerar.
-disp_order_max: {}
+# Só com offset.tcd2 > 0: preencher com MAX(DispOrder) por AbsId_TCD1 da TCD2 desta base
+# (chave = AbsId_TCD1). ~ (nulo) = guarda ligada: com offset.tcd2 > 0 o gerador para.
+# {} desliga a guarda de DispOrder quando offset.tcd2 > 0: não usar em base em uso.
+disp_order_max: ~
 
 # Colunas reais de TCD3 e TCD5 nesta base: SELECT COLUMN_NAME FROM SYS.TABLE_COLUMNS ...
 # Lista vazia = o gerador para (não assume TcdId).
