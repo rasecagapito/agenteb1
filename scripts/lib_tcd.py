@@ -172,7 +172,7 @@ def ler_grade_tcd2(cfg: dict) -> pd.DataFrame:
     """Grade TCD2 desta carga: filtrada por `skip_prioridades`, ordenada e numerada.
 
     Contrato de identidade — TCD2 e TCD3 dependem dele:
-        linha i (1-based, DEPOIS do skip)  =>  TCD2.AbsId = i  e  TCD3.Tcd2Id = i
+        linha i (1-based, DEPOIS do skip)  =>  TCD2.AbsId = offset.tcd2 + i  e  TCD3.Tcd2Id aponta para esse AbsId deslocado
 
     Todo gerador que precise da grade DEVE chamar esta função. Ler o xlsx direto
     reintroduz o desalinhamento entre camadas quando `skip_prioridades` não é vazio.
