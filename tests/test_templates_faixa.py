@@ -62,6 +62,11 @@ class TestFaixa(unittest.TestCase):
             with self.subTest(nome):
                 self.assertNotRegex(render(nome, 1, 9), r'T[35]\."TcdId"')
 
+    def test_q27_compara_efctto_com_timestamp_literal(self):
+        s = render("Q27_TCD3_validar.sql", 1, 9)
+        self.assertIn('"EfctTo" = TIMESTAMP \'2099-12-31 00:00:00\'', s)
+        self.assertIsNone(re.search(r'"EfctTo"\s*=\s*\'', s))
+
     def test_orfao_usa_left_join_e_nao_some(self):
         blocos = [b for b in selects(render("Q29_TCD5_validar.sql", 1, 9)) if "TCD5_sem_TCD3" in b]
         self.assertEqual(len(blocos), 1)
