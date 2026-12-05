@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 RAIZ = Path(__file__).resolve().parent.parent
 SCRIPTS = RAIZ / "scripts"
@@ -301,6 +302,45 @@ class TestLigacaoPorGrade(Base):
         with self.assertRaises(ErroExportacao) as cm:
             exportar(p)
         self.assertIn("TCD3_GRADE.xlsx", str(cm.exception))
+
+
+class TestKeyFldVAusente(Base):
+    """KeyFld_5_V ausente na grade = slot NULL, igual ao gerador (que lê cada slot com r.get)."""
+
+    SEM = [{"Prioridade": p, "AbsId_TCD1": 900 + p, "DispOrder": 1, "KeyFld_1_V": f"V{p}",
+            "KeyFld_2_V": None, "KeyFld_3_V": None, "KeyFld_4_V": None,
+            "EfctFrom": "2026-01-01", "EfctTo": None} for p in (1, 2)]
+    COM = [{**l, "KeyFld_5_V": None} for l in SEM]
+
+    def _gerar_tcd2(self, linhas) -> str:
+        raiz = Path(tempfile.mkdtemp(prefix="gerar_"))
+        d = raiz / "saida" / "CARGA_TESTE" / "TCD2"
+        d.mkdir(parents=True)
+        pd.DataFrame(linhas).to_excel(d / "TCD2_CARGA.xlsx", index=False)
+        cfg = raiz / "config.yaml"
+        cfg.write_text(yaml.safe_dump({
+            "projeto": {"nome": "CARGA_TESTE", "tcd_type": "MI"},
+            "saida": str(raiz / "saida"),
+            "skip_prioridades": [],
+            "offset": {"tcd2": 0, "tcd3": 0, "tcd5": 0},
+            "hana": {"batch_size": 500},
+        }), encoding="utf-8")
+        r = subprocess.run([sys.executable, "-B", str(SCRIPTS / "gerar_tcd2.py"), "--config", str(cfg)],
+                           cwd=raiz, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return (d / "TCD2_INSERT.sql").read_text(encoding="utf-8")
+
+    def test_gerador_e_exportador_tratam_sem_e_vazio_igual(self):
+        sql_sem = self._gerar_tcd2(self.SEM)
+        sql_com = self._gerar_tcd2(self.COM)
+        self.assertEqual(sql_sem, sql_com, "gerador: coluna ausente tem de sair igual à coluna vazia")
+        self.assertIn("'V1',NULL,NULL,NULL,NULL);", sql_sem)
+
+        usos = [self.uso(1), self.uso(2)]  # uma utilização por prioridade (TCD3 1 e 2)
+        d_sem = exportar(self.pasta(self.SEM, usos))
+        d_com = exportar(self.pasta(self.COM, usos))
+        self.assertEqual(d_sem, d_com, "exportador: coluna ausente tem de sair igual à coluna vazia")
+        self.assertIsNone(d_sem["combinacoes"][0]["KeyFld_5_V"])
 
 
 if __name__ == "__main__":

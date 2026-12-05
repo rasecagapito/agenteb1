@@ -236,7 +236,7 @@ def exportar(pasta: Path, skip: set[int] | None = None) -> dict:
 
     # AbsId da TCD2 vem da grade exportada (TCD2_GRADE), nunca da posição na planilha.
     gr2, src_g2 = _ler_grade(pasta, "TCD2")
-    _exigir_colunas(gr2, src_g2, ["Prioridade"] + CHAVES)
+    _exigir_colunas(gr2, src_g2, ["Prioridade"])  # KeyFld_V ausente = NULL, como o gerador (r.get)
     por_abs2: dict[int, dict] = {}  # AbsId da TCD2 desta carga -> combinação
     for k, r in gr2.iterrows():
         ln = k + 2
