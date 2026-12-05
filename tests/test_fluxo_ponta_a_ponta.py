@@ -59,6 +59,29 @@ ESPERADO = {
 }
 
 
+# Entrada da TCD3_CARGA: (AbsId_TCD2, EfctFrom, EfctTo). Grade TCD2 deslocada: 1001 (A), 1002 (B), 1003 (C).
+ENTRADA3 = [
+    (OFF2 + 1, "2024-01-01", "2024-12-31"),
+    (OFF2 + 1, "2025-01-01", None),
+    (OFF2 + 2, "2024-01-01", None),
+    (OFF2 + 3, "2024-06-01", None),
+]
+# Entrada da TCD5_CARGA: (posição 1-based da TCD3 na ordem do gerador, UsageCode, TaxCode, PurTaxCode).
+ENTRADA5 = [(1, 10, "T1", None), (1, 11, None, "P1"), (2, 10, "T2", None),
+            (3, 10, "T3", None), (4, 11, None, "P2")]
+
+
+def _esperado_tcd3():
+    """(AbsId TCD3, Tcd2Id, EfctFrom, EfctTo): o gerador ordena por (Tcd2Id, EfctFrom) e numera a partir de OFF3+1."""
+    ordem = sorted(ENTRADA3, key=lambda x: (x[0], x[1]))
+    return [(OFF3 + i, t2, de, ate) for i, (t2, de, ate) in enumerate(ordem, start=1)]
+
+
+def _esperado_tcd5():
+    """(AbsId TCD5, Tcd3Id): numeração na ordem da entrada a partir de OFF5+1."""
+    return [(OFF5 + i, OFF3 + t3) for i, (t3, *_rest) in enumerate(ENTRADA5, start=1)]
+
+
 def _linha2(prio, disp, k1):
     return {"Prioridade": prio, "AbsId_TCD1": 900 + prio, "DispOrder": disp, "KeyFld_1_V": k1,
             "KeyFld_2_V": None, "KeyFld_3_V": None, "KeyFld_4_V": None, "KeyFld_5_V": None}
@@ -67,7 +90,9 @@ def _linha2(prio, disp, k1):
 class TestFluxoPontaAPonta(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix="fluxo_"))
+        cls._tmpdir = tempfile.TemporaryDirectory(prefix="fluxo_")
+        cls.addClassCleanup(cls._tmpdir.cleanup)
+        cls.tmp = Path(cls._tmpdir.name)
         base = cls.tmp / "saida" / NOME
         for d in ("TCD1", "TCD2", "TCD3", "TCD5", "OUSG"):
             (base / d).mkdir(parents=True)
@@ -84,18 +109,11 @@ class TestFluxoPontaAPonta(unittest.TestCase):
                       {"OUSG_ID": 11, "Utilizacao": "Compra"}]).to_excel(ousg, index=False)
 
         # AbsId_TCD2 = grade deslocada: 1001 (A), 1002 (B), 1003 (C). A prioridade skip não existe.
-        pd.DataFrame([
-            {"AbsId_TCD2": OFF2 + 1, "EfctFrom": "2024-01-01", "EfctTo": "2024-12-31"},
-            {"AbsId_TCD2": OFF2 + 1, "EfctFrom": "2025-01-01", "EfctTo": None},
-            {"AbsId_TCD2": OFF2 + 2, "EfctFrom": "2024-01-01", "EfctTo": None},
-            {"AbsId_TCD2": OFF2 + 3, "EfctFrom": "2024-06-01", "EfctTo": None},
-        ]).to_excel(base / "TCD3" / "TCD3_CARGA.xlsx", index=False)
+        pd.DataFrame([{"AbsId_TCD2": t2, "EfctFrom": de, "EfctTo": ate} for t2, de, ate in ENTRADA3]
+                     ).to_excel(base / "TCD3" / "TCD3_CARGA.xlsx", index=False)
 
-        def u5(t3, cod, tax=None, pur=None):
-            return {"AbsId_TCD3": OFF3 + t3, "UsageCode": cod, "TaxCode": tax,
-                    "ExpTaxCode": None, "PurTaxCode": pur}
-        pd.DataFrame([u5(1, 10, "T1"), u5(1, 11, pur="P1"), u5(2, 10, "T2"),
-                      u5(3, 10, "T3"), u5(4, 11, pur="P2")]
+        pd.DataFrame([{"AbsId_TCD3": OFF3 + t3, "UsageCode": cod, "TaxCode": tax,
+                       "ExpTaxCode": None, "PurTaxCode": pur} for t3, cod, tax, pur in ENTRADA5]
                      ).to_excel(base / "TCD5" / "TCD5_CARGA.xlsx", index=False)
 
         cfg = {
@@ -153,15 +171,31 @@ class TestFluxoPontaAPonta(unittest.TestCase):
 
     def test_tcd3_aponta_para_tcd2_da_grade(self):
         grade2 = set(pd.read_excel(self.base / "TCD2" / "TCD2_GRADE.xlsx")["AbsId"])
-        ref = {t2 for _, _, t2 in self._ids("TCD3", 3)}
-        self.assertTrue(ref and ref <= grade2, (ref, grade2))
         self.assertEqual(grade2, {OFF2 + 1, OFF2 + 2, OFF2 + 3})
+        pares = sorted((a, t2) for a, _, t2 in self._ids("TCD3", 3))
+        self.assertEqual(pares, [(a, t2) for a, t2, _, _ in _esperado_tcd3()])
 
     def test_tcd5_aponta_para_tcd3_da_grade(self):
         grade3 = set(pd.read_excel(self.base / "TCD3" / "TCD3_GRADE.xlsx")["AbsId"])
-        ref = {t3 for _, _, t3 in self._ids("TCD5", 3)}
-        self.assertTrue(ref and ref <= grade3, (ref, grade3))
-        self.assertEqual(grade3, set(range(OFF3 + 1, OFF3 + 5)))
+        self.assertEqual(grade3, {a for a, *_ in _esperado_tcd3()})
+        pares = sorted((a, t3) for a, _, t3 in self._ids("TCD5", 3))
+        self.assertEqual(pares, _esperado_tcd5())
+
+    def test_tcd3_sql_vigencia_taxcode_e_tcdid(self):
+        """Formato de scripts/gerar_tcd3.py::_insert: VALUES (AbsId,TcdId,Tcd2Id,'from',EfctTo,NULL)."""
+        padrao = re.compile(r"VALUES \((\d+),(\d+),(\d+),'([\d-]+)',(NULL|'[\d-]+'),(\w+)\);$")
+        linhas = self._sql("TCD3")
+        lidas = []
+        for l in linhas:
+            self.assertIn('("AbsId","TcdId","Tcd2Id","EfctFrom","EfctTo","TaxCode")', l)
+            m = padrao.search(l)
+            self.assertIsNotNone(m, l)
+            absid, tcdid, tcd2, de, ate, tax = m.groups()
+            self.assertEqual(tcdid, "7", l)
+            self.assertEqual(tax, "NULL", l)
+            lidas.append((int(absid), int(tcd2), de, None if ate == "NULL" else ate.strip("'")))
+        self.assertEqual(sorted(lidas), _esperado_tcd3())
+        self.assertNotIn("2099", "\n".join(linhas))
 
     def test_disp_order_usa_chave_abs_id_tcd1(self):
         disp = {(a, d) for a, _, d in self._ids("TCD2", 3)}
