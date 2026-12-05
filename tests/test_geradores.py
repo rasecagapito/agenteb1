@@ -437,5 +437,24 @@ class TestColunaTcdId(Base):
         self.assertIn("colunas.tcd3", r.stderr)
 
 
+class TestConfigExample(unittest.TestCase):
+    """config.example.yaml traz as chaves de offset, DispOrder e colunas que os geradores exigem."""
+
+    def setUp(self):
+        self.texto = (RAIZ / "config.example.yaml").read_text(encoding="utf-8")
+        self.cfg = yaml.safe_load(self.texto)
+
+    def test_chaves_novas_existem(self):
+        self.assertEqual(self.cfg["offset"], {"tcd2": 0, "tcd3": 0, "tcd5": 0})
+        self.assertIn("disp_order_max", self.cfg)
+        self.assertEqual(self.cfg["colunas"], {"tcd3": [], "tcd5": []})
+
+    def test_secoes_antigas_continuam_e_nao_duplicam(self):
+        self.assertIs(self.cfg["tcd3"]["modo_teste"], True)
+        self.assertEqual(self.cfg["tcd5"]["batch_size"], 500)
+        for chave in ("tcd3:", "tcd5:"):
+            self.assertEqual(sum(1 for l in self.texto.splitlines() if l.startswith(chave)), 1, chave)
+
+
 if __name__ == "__main__":
     unittest.main()
