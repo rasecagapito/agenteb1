@@ -17,6 +17,7 @@ from lib_tcd import (
     saida_camada,
     sql_num,
     sql_str,
+    tem_tcdid,
     write_batches,
 )
 
@@ -55,11 +56,13 @@ def main():
             f"{src5} não existe. Monte TCD5_CARGA deste projeto com "
             "AbsId_TCD3, UsageCode (ou Usage_texto), TaxCode, ExpTaxCode, PurTaxCode."
         )
+    com_tcdid = tem_tcdid(cfg, "tcd5")
     off5 = offset_camada(cfg, "tcd5")
     otcd = (cfg.get("otcd") or {}).get("abs_id")
-    if not otcd:
-        raise SystemExit("otcd.abs_id obrigatório (Q01 neste CompanyDB).")
-    otcd = int(otcd)
+    if com_tcdid:
+        if not otcd:
+            raise SystemExit("otcd.abs_id obrigatório (Q01 neste CompanyDB).")
+        otcd = int(otcd)
     by_exact, by_norm = load_ousg(Path(ousg_path))
     df = pd.read_excel(src5, sheet_name=0)
     inserts, bloqueados = [], []
@@ -77,15 +80,17 @@ def main():
             oid = int(oid)
         tax, exp, pur = nval(r.get("TaxCode")), nval(r.get("ExpTaxCode")), nval(r.get("PurTaxCode"))
         absid += 1
+        cols = '"AbsId","TcdId","Tcd3Id"' if com_tcdid else '"AbsId","Tcd3Id"'
+        ids = f"{absid},{otcd},{tcd3}" if com_tcdid else f"{absid},{tcd3}"
         inserts.append(
             "INSERT INTO TCD5 "
-            '("AbsId","TcdId","Tcd3Id","UsageCode","TaxCode","ExpTaxCode","PurTaxCode") '
-            f"VALUES ({absid},{otcd},{tcd3},{sql_num(oid)},{sql_str(tax)},{sql_str(exp)},{sql_str(pur)});"
+            f'({cols},"UsageCode","TaxCode","ExpTaxCode","PurTaxCode") '
+            f"VALUES ({ids},{sql_num(oid)},{sql_str(tax)},{sql_str(exp)},{sql_str(pur)});"
         )
     out = saida_camada(cfg, "TCD5")
     header = [
         f"-- TCD5 projeto={nome}. UsageCode=OUSG.ID desta base.",
-        f"-- Faixa AbsId {off5 + 1}..{off5 + len(inserts)} (offset {off5}).",
+        f"-- Faixa AbsId {off5 + 1}..{off5 + len(inserts)} (offset {off5}). TcdId: {'sim' if com_tcdid else 'nao'}.",
         f"-- Gerados {len(inserts)}. Bloqueados {len(bloqueados)} (sem OUSG — nao inventar).",
         "",
     ]

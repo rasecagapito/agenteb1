@@ -226,6 +226,21 @@ def offset_camada(cfg: dict, camada: str) -> int:
     return n
 
 
+def tem_tcdid(cfg: dict, camada: str) -> bool:
+    """A tabela (tcd3/tcd5) tem a coluna TcdId nesta base? Lê `colunas.<camada>` do config.
+
+    A lista vem de SYS.TABLE_COLUMNS (ver colunas-variaveis-tcdid.md). Sem a lista
+    o gerador para: assumir a coluna quebra com erro 260 nas bases que não a têm.
+    """
+    cols = (cfg.get("colunas") or {}).get(camada)
+    if not cols or not isinstance(cols, (list, tuple)):
+        raise SystemExit(
+            f"colunas.{camada} obrigatório no config: lista de colunas da {camada.upper()} desta base "
+            "(SELECT COLUMN_NAME FROM SYS.TABLE_COLUMNS ...). Não assumir TcdId."
+        )
+    return "TcdId" in {str(c).strip() for c in cols}
+
+
 def calcular_disp_order(df: pd.DataFrame, cfg: dict) -> list[int]:
     """DispOrder da TCD2 (índice único: Tcd1Id, DispOrder).
 

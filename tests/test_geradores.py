@@ -352,5 +352,66 @@ class TestOffset(Base):
         self.assertIn("disp_order_max", r.stderr)
 
 
+class TestColunaTcdId(Base):
+    """TcdId existe só em algumas bases: o gerador lê a lista de colunas do config."""
+
+    LINHAS = [{"Prioridade": 1, "AbsId_TCD1": 101, "DispOrder": 1, "KeyFld_1_V": "A"}]
+
+    def _tcd5(self, colunas5):
+        cfg = self.montar(grade(self.LINHAS), colunas={"tcd3": COLS3, "tcd5": colunas5})
+        d = self.tmp / "saida" / NOME / "TCD5"
+        d.mkdir(parents=True)
+        pd.DataFrame([{"AbsId_TCD3": 1, "UsageCode": 1, "TaxCode": "X"}]
+                     ).to_excel(d / "TCD5_CARGA.xlsx", index=False)
+        o = self.tmp / "ousg.xlsx"
+        pd.DataFrame([{"OUSG_ID": 1, "Utilizacao": "A"}]).to_excel(o, index=False)
+        c = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        c["ousg"] = {"extracao": str(o)}
+        cfg.write_text(yaml.safe_dump(c), encoding="utf-8")
+        return cfg
+
+    def test_tcd3_com_coluna(self):
+        cfg = self.montar(grade(self.LINHAS))
+        self.assertEqual(self.rodar("gerar_tcd3.py", cfg).returncode, 0)
+        l = self.inserts("TCD3", "TCD3_INSERT")[0]
+        self.assertIn('"AbsId","TcdId","Tcd2Id"', l)
+        self.assertIn("VALUES (1,7,1,", l)
+
+    def test_tcd3_sem_coluna(self):
+        cols = [c for c in COLS3 if c != "TcdId"]
+        cfg = self.montar(grade(self.LINHAS), colunas={"tcd3": cols, "tcd5": COLS5})
+        self.assertEqual(self.rodar("gerar_tcd3.py", cfg).returncode, 0)
+        l = self.inserts("TCD3", "TCD3_INSERT")[0]
+        self.assertNotIn("TcdId", l)
+        self.assertIn("VALUES (1,1,", l)
+
+    def test_tcd3_sem_coluna_nao_exige_otcd(self):
+        cols = [c for c in COLS3 if c != "TcdId"]
+        cfg = self.montar(grade(self.LINHAS), otcd={}, colunas={"tcd3": cols, "tcd5": COLS5})
+        self.assertEqual(self.rodar("gerar_tcd3.py", cfg).returncode, 0)
+
+    def test_tcd5_com_coluna(self):
+        r = self.rodar("gerar_tcd5.py", self._tcd5(COLS5))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        l = self.inserts("TCD5", "TCD5_INSERT")[0]
+        self.assertIn('"AbsId","TcdId","Tcd3Id"', l)
+
+    def test_tcd5_sem_coluna(self):
+        r = self.rodar("gerar_tcd5.py", self._tcd5([c for c in COLS5 if c != "TcdId"]))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        l = self.inserts("TCD5", "TCD5_INSERT")[0]
+        self.assertNotIn("TcdId", l)
+        self.assertIn('"AbsId","Tcd3Id"', l)
+
+    def test_lista_de_colunas_ausente_para(self):
+        cfg = self.montar(grade(self.LINHAS))
+        c = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+        del c["colunas"]
+        cfg.write_text(yaml.safe_dump(c), encoding="utf-8")
+        r = self.rodar("gerar_tcd3.py", cfg)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("colunas.tcd3", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
