@@ -8,22 +8,6 @@
   },
   "decision_mode": "jev",
   "context_previous": true,
-  "instructions_choice": "Qual é o menor executor que faz bem o `pedido`? Considere o que o pedido exige (tamanho, ambiguidade, partes do projeto envolvidas e consequência de errar) e compare com as definições, exemplos e exclusões de cada executor.",
-  "policy": {
-    "type": "probabilidades",
-    "subir_se_prob_acima": {
-      "padrao": 0.5,
-      "profundo": 0.35
-    }
-  },
-  "rules": [],
-  "continuacao": {
-    "match": "^(?:(?:sim|s|ok|okay|pode|seguir|continuar|siga|segue|continue|continua|isso|certo|beleza|fechado|manda ver|vai|bora|op[cç][aã]o \\d+|\\d+)[\\s,.!]*)+$",
-    "max_chars": 40
-  },
-  "extra_questions": {},
-  "escalate_on": [],
-  "risk_question": false,
   "agent_criteria": {
     "rapido": {
       "definicao": "Mudança pequena, localizada e sem risco, ou pergunta só de leitura (explicar, localizar, resumir) que não altera nada no projeto, mesmo que o assunto seja autenticação, dados ou segurança.",
@@ -122,6 +106,22 @@
     "README.md"
   ],
   "project_summary_max_chars": 4000,
+  "instructions_choice": "Qual é o menor executor que faz bem o `pedido`? Considere o que o pedido exige (tamanho, ambiguidade, partes do projeto envolvidas e consequência de errar) e compare com as definições, exemplos e exclusões de cada executor.",
+  "policy": {
+    "type": "probabilidades",
+    "subir_se_prob_acima": {
+      "padrao": 0.5,
+      "profundo": 0.35
+    }
+  },
+  "rules": [],
+  "continuacao": {
+    "match": "^(?:(?:sim|s|ok|okay|pode|seguir|continuar|siga|segue|continue|continua|isso|certo|beleza|fechado|manda ver|vai|bora|op[cç][aã]o \\d+|\\d+)[\\s,.!]*)+$",
+    "max_chars": 40
+  },
+  "extra_questions": {},
+  "escalate_on": [],
+  "risk_question": false,
   "state_project_summary_max_chars": 4000,
   "domain_summary": "",
   "state_command": null
