@@ -27,7 +27,7 @@ Data faltando, período sobreposto, dois períodos abertos na mesma TCD2 ou TCD2
 Nunca gravar `2099-12-31` em `EfctTo`.
 
 ## TCD5
-`Tcd3Id` aponta para TCD3 deste ambiente. Em teste 1:1, Tcd3Id costuma igualar AbsId TCD2 — só se a TCD3 deste projeto for 1:1.
+`Tcd3Id` vem da `TCD3_GRADE` desta carga (AbsId da TCD3 deste ambiente). Não supor igualdade com o AbsId da TCD2: a ligação é pela grade, não pelo número.
 UsageCode = `OUSG.ID` desta extração. Texto da planilha não entra. Sem match → bloquear linha (aba BLOQUEADOS), não inventar ID.
 TaxCode/Exp/Pur devem existir em OSTC desta base. Utilização só de compra pode ter TaxCode (venda) vazio e PurTaxCode preenchido — não tratar como lote falho sem olhar Q30.
 

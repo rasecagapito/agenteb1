@@ -41,6 +41,15 @@ Copie `config.example.yaml` → `config.yaml` (nesta pasta ou no repositório do
 
 Detalhe: `providers/registry.md`. Slash commands Claude em `.claude/commands/`; nas outras IAs o mesmo texto está em `automation/procedures/`.
 
+### Instalar no Claude Code (marketplace do repo)
+
+```
+/plugin marketplace add rasecagapito/agenteb1
+/plugin install mestre-impostos@mestre-impostos
+```
+
+Marketplace e plugin se chamam `mestre-impostos` (`.claude-plugin/marketplace.json`).
+
 ## O que este pacote sabe (método)
 
 - Ordem TCD1 (tela) → TCD2 → TCD3 → TCD5. TCD4 = retenção, fora do MI.

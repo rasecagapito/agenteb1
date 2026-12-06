@@ -10,6 +10,22 @@ Toda carga registra em que versão rodou (`projeto.mestre_versao`). Não trocar 
 
 ## [Não publicado]
 
+## [1.8.0] — 2026-12-05
+
+### Adicionado
+- Offset de AbsId (TCD2, TCD3, TCD5) e de DispOrder aplicado pelos geradores, para carga em base em uso; chave do `disp_order_max` é o `AbsId_TCD1`.
+- Detecção da coluna `TcdId` em TCD3/TCD5 em vez de assumir que existe.
+- Teste ponta a ponta sem HANA (`tests/test_fluxo_ponta_a_ponta.py`): gerar TCD2 → TCD3 → TCD5 → exportar canônico, com ligação exata pai/filho e asserts do SQL da TCD3 (EfctTo NULL na vigência aberta, TaxCode NULL, TcdId do OTCD).
+- Linha de instalação do plugin pelo marketplace do repositório no `README.md`.
+
+### Corrigido
+- Validadores: Q22/Q27/Q29 contam só a faixa da carga e filtram a MI pela hierarquia TCD; Q27 compara EfctTo com TIMESTAMP literal; Q29 sem JOINs mortos.
+- TCD5 valida `AbsId_TCD3` contra a faixa da carga; exportador não gera ligação errada com offset e aceita KeyFld_V ausente como NULL.
+- `config.example.yaml` com chaves de offset, colunas e `disp_order_max`, sem desligar a guarda de DispOrder.
+
+### Documentação
+- AbsId deslocado por offset não é igual entre camadas: a ligação é pela grade (`context/carga-tcd.md`, `scripts/README.md`, learnings).
+
 ## [1.7.0] — 2026-12-04
 
 ### Alterado

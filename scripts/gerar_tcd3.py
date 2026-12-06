@@ -23,9 +23,11 @@ from lib_tcd import (
     exportar_grade,
     ler_grade_tcd2,
     load_config,
+    offset_camada,
     require_projeto,
     saida_camada,
     sql_str,
+    tem_tcdid,
     to_date,
     write_batches,
 )
@@ -33,11 +35,14 @@ from lib_tcd import (
 import pandas as pd
 
 
-def _insert(absid: int, otcd: int, tcd2: int, dfrom, dto) -> str:
+def _insert(absid: int, otcd: int, tcd2: int, dfrom, dto, com_tcdid: bool = True) -> str:
+    """`tcd2` é o AbsId da TCD2 já deslocado pelo offset. TcdId só se a base tem a coluna."""
+    cols = '"AbsId","TcdId","Tcd2Id"' if com_tcdid else '"AbsId","Tcd2Id"'
+    ids = f"{absid},{otcd},{tcd2}" if com_tcdid else f"{absid},{tcd2}"
     return (
         "INSERT INTO TCD3 "
-        '("AbsId","TcdId","Tcd2Id","EfctFrom","EfctTo","TaxCode") '
-        f"VALUES ({absid},{otcd},{tcd2},{sql_str(dfrom.isoformat())},"
+        f'({cols},"EfctFrom","EfctTo","TaxCode") '
+        f"VALUES ({ids},{sql_str(dfrom.isoformat())},"
         f"{sql_str(dto.isoformat()) if dto else 'NULL'},NULL);"
     )
 
@@ -103,10 +108,13 @@ def main():
     t3 = cfg.get("tcd3") or {}
     modo_teste = bool(t3.get("modo_teste", True))
 
+    com_tcdid = tem_tcdid(cfg, "tcd3")
+    off3 = offset_camada(cfg, "tcd3")
     otcd = (cfg.get("otcd") or {}).get("abs_id")
-    if not otcd:
-        raise SystemExit("otcd.abs_id obrigatório (Q01 neste CompanyDB). Não assumir 1.")
-    otcd = int(otcd)
+    if com_tcdid:
+        if not otcd:
+            raise SystemExit("otcd.abs_id obrigatório (Q01 neste CompanyDB). Não assumir 1.")
+        otcd = int(otcd)
 
     df = ler_grade_tcd2(cfg)
     validos = set(df["AbsId"].astype(int))
@@ -115,8 +123,8 @@ def main():
     rows, grade = [], []
 
     if src.exists():
-        for absid, (tcd2, dfrom, dto) in enumerate(_periodos_do_arquivo(src, validos), start=1):
-            rows.append(_insert(absid, otcd, tcd2, dfrom, dto))
+        for absid, (tcd2, dfrom, dto) in enumerate(_periodos_do_arquivo(src, validos), start=off3 + 1):
+            rows.append(_insert(absid, otcd, tcd2, dfrom, dto, com_tcdid))
             grade.append({"AbsId": absid, "AbsId_TCD2": tcd2,
                           "EfctFrom": dfrom.isoformat(),
                           "EfctTo": dto.isoformat() if dto else None})
@@ -134,10 +142,11 @@ def main():
                 "tcd3.test_from obrigatório nesta carga (combinar data com o cliente). "
                 "Não copiar data de outro nome."
             )
-        for _, r in df.iterrows():
-            absid = int(r["AbsId"])
-            rows.append(_insert(absid, otcd, absid, test_from, None))
-            grade.append({"AbsId": absid, "AbsId_TCD2": absid,
+        for k, (_, r) in enumerate(df.iterrows(), start=1):
+            tcd2 = int(r["AbsId"])
+            absid = off3 + k
+            rows.append(_insert(absid, otcd, tcd2, test_from, None, com_tcdid))
+            grade.append({"AbsId": absid, "AbsId_TCD2": tcd2,
                           "EfctFrom": test_from.isoformat(), "EfctTo": None})
         note = f"TESTE 1 periodo aberto {test_from.isoformat()} EfctTo=NULL TaxCode=NULL"
     else:
@@ -149,17 +158,18 @@ def main():
             )
         sem_data, invertidas = [], []
         for _, r in df.iterrows():
-            absid = int(r["AbsId"])
+            tcd2 = int(r["AbsId"])
             dfrom = to_date(r.get("EfctFrom"))
             dto = to_date(r.get("EfctTo")) if "EfctTo" in df.columns else None
             if dfrom is None:
-                sem_data.append(absid)
+                sem_data.append(tcd2)
                 continue
             if dto is not None and dto < dfrom:
-                invertidas.append(absid)
+                invertidas.append(tcd2)
                 continue
-            rows.append(_insert(absid, otcd, absid, dfrom, dto))
-            grade.append({"AbsId": absid, "AbsId_TCD2": absid,
+            absid = off3 + len(rows) + 1
+            rows.append(_insert(absid, otcd, tcd2, dfrom, dto, com_tcdid))
+            grade.append({"AbsId": absid, "AbsId_TCD2": tcd2,
                           "EfctFrom": dfrom.isoformat(),
                           "EfctTo": dto.isoformat() if dto else None})
         if sem_data:
@@ -175,7 +185,8 @@ def main():
     header = [
         f"-- TCD3 carga={nome}. {note}.",
         "-- MI: TaxCode NULL. Nunca EfctTo 2099-12-31.",
-        f"-- COUNT esperado = {len(rows)}",
+        f"-- COUNT esperado = {len(rows)}. Faixa AbsId {off3 + 1}..{off3 + len(rows)} (offset {off3}).",
+        f"-- TcdId na coluna da TCD3: {'sim' if com_tcdid else 'nao (coluna ausente nesta base)'}.",
         "",
     ]
     write_batches(rows, out, "TCD3_INSERT", batch_size(cfg), header)
